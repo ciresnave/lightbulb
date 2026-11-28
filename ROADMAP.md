@@ -157,6 +157,13 @@ cache mechanics and OverMind on orchestration policy, with Lightbulb owning the 
      [FINDING]. Not measured: host time outside the CUDA API, a single isolated prefill, `kv_bytes_resident`. A GPU retention number needs
      Fuel's prefill fixed first (retention still saves the whole prefill it skips, so the effect should grow, but that is a prediction, not a measurement).
      The default stays off until a GPU row exists.
+     **Retention's KV cost (2026-11-28, `ef73e90`):** MEASURED against the pool, on the tiny test model (block size 2, 9-token prompt):
+     with retention off every block returns after the donor departs (free = baseline 4096, the control); with it on, 4 blocks stay pinned and
+     `RetainedStore::pinned_blocks` claims 4, so the store's accounting matched the pool exactly there (test
+     `retained_pinned_blocks_match_what_the_pool_reports`; it asserts the store never undercounts). ARITHMETIC, not measured, from the model
+     dims (f32 KV, 16-token blocks): SmolLM2-135M 737,280 B per block, so a 71-block prefix pins ~52 MB and the 256-block cap ~189 MB;
+     TinyLlama-1.1B 720,896 B per block, 77 blocks ~55 MB, cap ~185 MB. NOT measured: pool bytes on a real model, and the admin
+     `total_size_bytes` still reports 0 (no admin read of pinned blocks).
    - **P0-2 fork admission: possible for whole blocks with Fuel's existing API; needs a fork entry point in Lightbulb.**
      Fuel's `register_prefix` takes the first N fully-filled blocks of a LIVE session, and the pool is token-agnostic, so blocks of tokens the
      parent generated register like prompt blocks; `add_session_sharing_prefix` (and `_with_params`, :2096, unused by Lightbulb) admits a
