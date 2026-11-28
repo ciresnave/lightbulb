@@ -1259,6 +1259,34 @@ mod tests {
         );
     }
 
+    /// MEASURES retention's pool cost against the pool itself: the blocks free after the donor departs, with
+    /// retention off (the control: everything returns) and on. The difference is what the pool says is pinned;
+    /// `RetainedStore::pinned_blocks` (an upper bound by design) must not undercount it.
+    #[test]
+    fn retained_pinned_blocks_match_what_the_pool_reports() {
+        let model = tiny_model(1);
+        let prompt = [1u32, 2, 3, 4, 5, 6, 7, 8, 9];
+        let baseline = serving_driver(&model, true).free_blocks();
+        let off = driver_after_donor_finished(&model, &prompt, 0);
+        assert_eq!(
+            off.free_blocks(),
+            baseline,
+            "control: retention off returns every block"
+        );
+        let on = driver_after_donor_finished(&model, &prompt, 64);
+        let pool_pinned = baseline - on.free_blocks();
+        let claimed = on.retained.pinned_blocks();
+        eprintln!("KVMEASURE pool_pinned={pool_pinned} store_claims={claimed} baseline={baseline}");
+        assert!(
+            pool_pinned > 0,
+            "retention must pin something for this test to mean anything"
+        );
+        assert!(
+            claimed >= pool_pinned,
+            "the store must not undercount the pool: claims {claimed}, pool {pool_pinned}"
+        );
+    }
+
     /// A budget smaller than the prompt's chain must keep the prefix that fits, not drop the whole chain.
     #[test]
     fn a_budget_below_the_prompt_depth_retains_the_shallower_prefix() {
