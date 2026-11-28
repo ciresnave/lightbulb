@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.28.6 — docs: A6 embeddings routes design note (Ollama /api/embed, what Fuel can and cannot serve)
+
+Adds docs/A6-EMBEDDINGS-ROUTES-DESIGN.md and a dated A6 ROADMAP line recording that the PM superseded the 2026-10-25 deferral (AS RELAYED by pm-kernels; not a decision of this lane, and the PM's own words were not read). Findings from Fuel (pooled vectors only for stella_v5/nvembed_v2; no GGUF encoder loader) are tabulated; the /api/embed shape is cited from Ollama docs/api.md; what is not measured is listed. Docs only.
+
 ## 0.28.5 — test: retention pinned-block accounting is checked against the pool; ROADMAP records the KV cost
 
 Adds a test that compares RetainedStore::pinned_blocks with the blocks the pool actually holds after the donor departs (control: retention off returns all blocks); measured equal on the tiny model. ROADMAP P0-1 (a) records the per-model KV cost as arithmetic and what is still unmeasured. Test and docs only.
