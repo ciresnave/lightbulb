@@ -221,6 +221,19 @@ impl ApiServer {
             ));
         }
 
+        // ACME HTTP-01: when the certificate comes from ACME, answer `/.well-known/acme-challenge/{token}` before the
+        // HTTPS redirect and before authentication (the CA validates over plain HTTP). No issuance flow adds tokens yet
+        // (ROADMAP A8, docs/A8-ACME-DESIGN.md slice 1), so today every token is a 404.
+        let app = if tls_config.enabled
+            && matches!(
+                tls_config.cert_source,
+                crate::tls::CertificateSource::Acme { .. }
+            ) {
+            crate::tls::with_acme_challenge(app, crate::tls::AcmeChallengeHandler::new())
+        } else {
+            app
+        };
+
         let app = app.with_state(self.state);
 
         if let Some((cert_pem, key_pem)) = tls_server_config {

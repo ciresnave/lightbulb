@@ -447,6 +447,24 @@ impl AcmeChallengeHandler {
     }
 }
 
+/// Mount the ACME HTTP-01 challenge responder as the OUTERMOST layer of `app`, so a CA's validation request is answered
+/// before the HTTPS redirect (the CA validates over plain HTTP) and before authentication. Only
+/// `/.well-known/acme-challenge/{token}` is intercepted; everything else flows to `app` unchanged.
+pub fn with_acme_challenge<S>(
+    app: axum::Router<S>,
+    handler: AcmeChallengeHandler,
+) -> axum::Router<S>
+where
+    S: Clone + Send + Sync + 'static,
+{
+    app.layer(axum::middleware::from_fn(
+        move |request: axum::extract::Request, next: axum::middleware::Next| {
+            let handler = handler.clone();
+            async move { handler.challenge_middleware(request, next).await }
+        },
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -769,6 +787,73 @@ mod tests {
         assert_eq!(
             response.headers().get(header::LOCATION).unwrap(),
             "https://example.com/test"
+        );
+    }
+
+    fn app_with_redirect_and_challenge(handler: AcmeChallengeHandler) -> Router {
+        let app = Router::new()
+            .route("/test", get(handler_ok))
+            .layer(middleware::from_fn(super::https_redirect_middleware));
+        super::with_acme_challenge(app, handler)
+    }
+
+    async fn handler_ok() -> &'static str {
+        "ok"
+    }
+
+    async fn get_plain_http(app: Router, path: &str) -> (StatusCode, String) {
+        let request = Request::builder()
+            .uri(format!("http://example.com{path}"))
+            .body(Body::empty())
+            .unwrap();
+        let response = app.oneshot(request).await.unwrap();
+        let status = response.status();
+        let bytes = axum::body::to_bytes(response.into_body(), 1 << 16)
+            .await
+            .unwrap();
+        (status, String::from_utf8_lossy(&bytes).into_owned())
+    }
+
+    /// The CA validates over PLAIN HTTP, so a known token must be answered, not redirected to HTTPS.
+    #[tokio::test]
+    async fn a_known_challenge_token_is_answered_over_plain_http_not_redirected() {
+        let handler = AcmeChallengeHandler::new();
+        handler.add_challenge("tok123".into(), "tok123.keyauth".into());
+        let (status, body) = get_plain_http(
+            app_with_redirect_and_challenge(handler),
+            "/.well-known/acme-challenge/tok123",
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body, "tok123.keyauth");
+    }
+
+    /// An unknown token is a 404 (never a redirect, never served by the app), and no other path loses its redirect.
+    #[tokio::test]
+    async fn an_unknown_token_is_404_and_every_other_path_still_redirects() {
+        let handler = AcmeChallengeHandler::new();
+        let (status, _) = get_plain_http(
+            app_with_redirect_and_challenge(handler.clone()),
+            "/.well-known/acme-challenge/nope",
+        )
+        .await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        let (status, _) =
+            get_plain_http(app_with_redirect_and_challenge(handler.clone()), "/test").await;
+        assert_eq!(
+            status,
+            StatusCode::PERMANENT_REDIRECT,
+            "an ordinary path must still be redirected"
+        );
+        let (status, _) = get_plain_http(
+            app_with_redirect_and_challenge(handler),
+            "/.well-known/other",
+        )
+        .await;
+        assert_eq!(
+            status,
+            StatusCode::PERMANENT_REDIRECT,
+            "only the acme-challenge prefix is exempt"
         );
     }
 
