@@ -22,10 +22,10 @@
 //! use lightbulb::quantization::{dequantize_tensor, quantize_tensor, GgmlDType};
 //! # fn main() -> anyhow::Result<()> {
 //! # let quantized_data: &[u8] = &[];
-//! // Dequantize Q4_K weights to F32. `elem_count` is required: a block-quantized
+//! // Dequantize Q4_0 weights to F32 (Q4_K is a typed error: ggml-quants 0.1.0 has `todo!()` for it). `elem_count` is required: a block-quantized
 //! // buffer's length does not determine how many values it decodes to.
 //! let elem_count = 4096;
-//! let weights_f32 = dequantize_tensor(quantized_data, GgmlDType::Q4K, elem_count)?;
+//! let weights_f32 = dequantize_tensor(quantized_data, GgmlDType::Q4_0, elem_count)?;
 //!
 //! // Re-quantize to Q8_0 (higher quality)
 //! let weights_q8 = quantize_tensor(&weights_f32, GgmlDType::Q8_0)?;
@@ -180,34 +180,9 @@ pub fn dequantize_tensor(data: &[u8], dtype: GgmlDType, elem_count: usize) -> Re
             result.truncate(elem_count);
             Ok(result)
         }
-        GgmlDType::Q4K => {
-            // Q4K has 256 elements per block
-            let block_size = <Q4K as DataBlock>::COUNT;
-            let num_blocks = (elem_count + block_size - 1) / block_size;
-            let expected_bytes = num_blocks * std::mem::size_of::<Q4K>();
-
-            if data.len() < expected_bytes {
-                anyhow::bail!(
-                    "Insufficient data for Q4K: got {} bytes, need {} bytes",
-                    data.len(),
-                    expected_bytes
-                );
-            }
-
-            let mut result = Vec::with_capacity(elem_count);
-            let blocks_ptr = data.as_ptr() as *const Q4K;
-
-            unsafe {
-                for i in 0..num_blocks {
-                    let block = &*blocks_ptr.add(i);
-                    let deq = block.dequantize();
-                    result.extend_from_slice(&deq[..block_size.min(elem_count - result.len())]);
-                }
-            }
-
-            result.truncate(elem_count);
-            Ok(result)
-        }
+        GgmlDType::Q4K => anyhow::bail!(
+            "Dequantization for Q4K is not available: ggml-quants 0.1.0 implements it as `todo!()`, which would panic"
+        ),
         GgmlDType::Q8_0 => {
             let block_size = <Q8_0 as DataBlock>::COUNT;
             let num_blocks = (elem_count + block_size - 1) / block_size;
@@ -273,27 +248,9 @@ pub fn quantize_tensor(data: &[f32], dtype: GgmlDType) -> Result<Vec<u8>> {
 
             Ok(result)
         }
-        GgmlDType::Q4K => {
-            let block_size = <Q4K as DataBlock>::COUNT;
-            let num_blocks = (data.len() + block_size - 1) / block_size;
-            let mut result = Vec::with_capacity(num_blocks * std::mem::size_of::<Q4K>());
-
-            for chunk in data.chunks(block_size) {
-                let mut padded = [0.0f32; 256]; // Q4K::COUNT
-                padded[..chunk.len()].copy_from_slice(chunk);
-
-                let block = Q4K::quantize(&padded);
-                let bytes = unsafe {
-                    std::slice::from_raw_parts(
-                        &block as *const Q4K as *const u8,
-                        std::mem::size_of::<Q4K>(),
-                    )
-                };
-                result.extend_from_slice(bytes);
-            }
-
-            Ok(result)
-        }
+        GgmlDType::Q4K => anyhow::bail!(
+            "Quantization for Q4K is not available: ggml-quants 0.1.0 implements it as `todo!()`, which would panic"
+        ),
         GgmlDType::Q8_0 => {
             let block_size = <Q8_0 as DataBlock>::COUNT;
             let num_blocks = (data.len() + block_size - 1) / block_size;
@@ -359,5 +316,59 @@ mod tests {
         assert_eq!(GgmlDType::Q4K.block_size(), 256);
         assert_eq!(GgmlDType::Q4_0.name(), "Q4_0");
         assert_eq!(GgmlDType::from_u32(12), Some(GgmlDType::Q4K));
+    }
+
+    /// Every dtype `dequantize_tensor` has no arm for (the hole at its `_` arm).
+    const DEQUANT_HOLES: [GgmlDType; 12] = [
+        GgmlDType::F32,
+        GgmlDType::F16,
+        GgmlDType::Q4_1,
+        GgmlDType::Q5_0,
+        GgmlDType::Q5_1,
+        GgmlDType::Q8_1,
+        GgmlDType::Q2K,
+        GgmlDType::Q3K,
+        GgmlDType::Q4K,
+        GgmlDType::Q5K,
+        GgmlDType::Q6K,
+        GgmlDType::Q8K,
+    ];
+
+    /// The unsupported-dtype hole in `dequantize_tensor` is a typed error that names the dtype, for every
+    /// dtype it has no arm for, and never a panic (the `todo!` it once was is gone: ROADMAP, 2026-09-02).
+    #[test]
+    fn dequantize_of_an_unsupported_dtype_is_an_error_naming_it() {
+        for dtype in DEQUANT_HOLES {
+            let err = dequantize_tensor(&[0u8; 512], dtype, 64)
+                .expect_err("an unsupported dtype must be an error, not a value");
+            let msg = err.to_string();
+            assert!(msg.contains(&format!("{dtype:?}")), "{dtype:?}: {msg}");
+            assert!(
+                msg.contains("not yet implemented") || msg.contains("not available"),
+                "{dtype:?}: {msg}"
+            );
+        }
+    }
+
+    /// The same for `quantize_tensor`.
+    #[test]
+    fn quantize_of_an_unsupported_dtype_is_an_error_naming_it() {
+        for dtype in DEQUANT_HOLES {
+            let err = quantize_tensor(&[0.5f32; 256], dtype)
+                .expect_err("an unsupported dtype must be an error, not a value");
+            let msg = err.to_string();
+            assert!(msg.contains(&format!("{dtype:?}")), "{dtype:?}: {msg}");
+        }
+    }
+
+    /// Positive control for the two tests above: the dtypes that DO have an arm succeed on the same inputs
+    /// shape, so the errors are about the dtype and not about the input.
+    #[test]
+    fn the_supported_dtypes_are_not_in_the_hole_list() {
+        for dtype in [GgmlDType::Q4_0, GgmlDType::Q8_0] {
+            assert!(!DEQUANT_HOLES.contains(&dtype));
+            let q = quantize_tensor(&[0.25f32; 256], dtype).expect("supported dtype quantizes");
+            dequantize_tensor(&q, dtype, 256).expect("supported dtype dequantizes");
+        }
     }
 }
