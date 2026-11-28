@@ -152,6 +152,8 @@ struct ServingDriver<'m> {
     prefix_index: BlockPrefixIndexFor<PrefixSrc>,
     /// Prompt prefixes kept past their donor (budget 0 = off, the default). Bounded and LRU; see `prefix_retention`.
     retained: RetainedStore<RetainedEntry>,
+    /// Bytes of one KV block for this model (0 when its dimensions are unknown); prices `retained` for `cache_stats`.
+    kv_block_bytes: u64,
     /// Sessions whose prompt blocks are not all filled yet: their chain keys, retried after every step.
     pending_retention:
         std::collections::HashMap<fuel_inference::multi_session::SessionId, Vec<[u8; 32]>>,
@@ -519,10 +521,17 @@ impl<'m> ServingDriver<'m> {
             }
         }
         let entries = self.prefix_index.len();
-        self.cache_stats
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .entries = entries;
+        let bytes = self.retained_bytes();
+        let mut stats = self.cache_stats.lock().unwrap_or_else(|e| e.into_inner());
+        stats.entries = entries;
+        stats.size_bytes = bytes;
+    }
+
+    /// KV bytes the retained prefixes pin: the store's block count (an upper bound, see `prefix_retention`) times
+    /// this model's bytes per block. 0 when retention is off or the model's dimensions are unknown.
+    fn retained_bytes(&self) -> usize {
+        let bytes = (self.retained.pinned_blocks() as u64).saturating_mul(self.kv_block_bytes);
+        usize::try_from(bytes).unwrap_or(usize::MAX)
     }
 
     /// Undo one eviction the store reported: drop its index entry and release its pool registration.
@@ -531,9 +540,11 @@ impl<'m> ServingDriver<'m> {
             .remove_key_owned(&e.payload.key, PrefixSource::Retained(e.chain));
         let _ = self.release_prefix_inner(e.payload.prefix);
         let entries = self.prefix_index.len();
+        let bytes = self.retained_bytes();
         let mut stats = self.cache_stats.lock().unwrap_or_else(|e| e.into_inner());
         stats.evictions += 1;
         stats.entries = entries;
+        stats.size_bytes = bytes;
     }
 
     fn free_blocks(&self) -> usize {
@@ -745,6 +756,8 @@ struct BatchedServeConfig {
     prefix_sharing_enabled: bool,
     /// Retention budget in blocks; `run_fuel_engine` sets it only where sharing is actually on (0 otherwise).
     prefix_retention_blocks: usize,
+    /// Bytes of one KV block, from the model's dimensions (0 = unknown).
+    kv_block_bytes: u64,
 }
 
 impl BatchedServeConfig {
@@ -769,6 +782,7 @@ impl BatchedServeConfig {
             ctrl_rx,
             prefix_sharing_enabled: false,
             prefix_retention_blocks: 0,
+            kv_block_bytes: 0,
         })
     }
 }
@@ -807,6 +821,7 @@ fn run_batched<'m, M: fuel_inference::multi_session::PagedDecodeModel>(
         sessions: std::collections::HashMap::new(),
         prefix_index: BlockPrefixIndexFor::new(KV_BLOCK_SIZE),
         retained: RetainedStore::new(config.prefix_retention_blocks),
+        kv_block_bytes: config.kv_block_bytes,
         pending_retention: std::collections::HashMap::new(),
         cache_stats: config.cache_stats,
         prefix_sharing_enabled: config.prefix_sharing_enabled,
@@ -882,6 +897,9 @@ pub(crate) fn run_fuel_engine(
     } else {
         0
     };
+    config.kv_block_bytes = super::preflight::kv_shape(model_path).map_or(0, |shape| {
+        super::memory_shape::MemoryShape::bytes_per_kv_block(&shape)
+    });
     if let Err(e) = super::preflight::enforce(
         model_path,
         &config.device,
@@ -1023,6 +1041,7 @@ mod tests {
             sessions: std::collections::HashMap::new(),
             prefix_index: BlockPrefixIndexFor::new(2),
             retained: RetainedStore::new(0),
+            kv_block_bytes: 0,
             pending_retention: std::collections::HashMap::new(),
             cache_stats: Arc::new(Mutex::new(crate::cache::PrefixCacheStats::default())),
             prefix_sharing_enabled,
@@ -1284,6 +1303,35 @@ mod tests {
         assert!(
             claimed >= pool_pinned,
             "the store must not undercount the pool: claims {claimed}, pool {pool_pinned}"
+        );
+    }
+
+    /// The admin cache figure (`cache_stats.size_bytes`) is the KV the retained prefixes pin: pinned blocks times the
+    /// model's bytes per block, and it falls back to 0 when they are cleared.
+    #[test]
+    fn retained_kv_bytes_are_published_to_the_cache_stats() {
+        let model = tiny_model(1);
+        let prompt = [1u32, 2, 3, 4, 5, 6, 7, 8, 9];
+        let mut d = serving_driver(&model, true);
+        d.retained = RetainedStore::new(64);
+        d.kv_block_bytes = 1000;
+        let donor = d
+            .try_admit(&prompt, 3, 0.0, None, Default::default())
+            .expect("donor must admit");
+        drive_to_completion(&mut d, donor);
+        let pinned = d.retained.pinned_blocks();
+        assert!(pinned > 0, "the donor's prefix must be retained");
+        let published = d.cache_stats.lock().unwrap().size_bytes;
+        assert_eq!(
+            published,
+            pinned * 1000,
+            "size_bytes must be pinned blocks x block bytes"
+        );
+        d.clear_prefix_cache();
+        assert_eq!(
+            d.cache_stats.lock().unwrap().size_bytes,
+            0,
+            "cleared: nothing pinned"
         );
     }
 

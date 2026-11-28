@@ -162,8 +162,13 @@ cache mechanics and OverMind on orchestration policy, with Lightbulb owning the 
      `RetainedStore::pinned_blocks` claims 4, so the store's accounting matched the pool exactly there (test
      `retained_pinned_blocks_match_what_the_pool_reports`; it asserts the store never undercounts). ARITHMETIC, not measured, from the model
      dims (f32 KV, 16-token blocks): SmolLM2-135M 737,280 B per block, so a 71-block prefix pins ~52 MB and the 256-block cap ~189 MB;
-     TinyLlama-1.1B 720,896 B per block, 77 blocks ~55 MB, cap ~185 MB. NOT measured: pool bytes on a real model, and the admin
-     `total_size_bytes` still reports 0 (no admin read of pinned blocks).
+     TinyLlama-1.1B 720,896 B per block, 77 blocks ~55 MB, cap ~185 MB.
+     **Published figure, real model (2026-11-28, this branch, SmolLM2-135M Q8_0, CPU, one run, 145-token prompts, retention 256):** the admin
+     cache stat `total_size_bytes` (`cache_stats.size_bytes`) read 26,542,080 B = 36 x 737,280 B, i.e. 36 retained blocks: the arm
+     retained four distinct prompts (warm-up, control, donor, sharer) of about 9 blocks each. This is the store's UPPER BOUND (a
+     sharer's chain re-counts the blocks it shares with its donor), not a pool or OS memory reading, so my earlier single-prefix
+     estimate (~9 blocks, 6.6 MB) undercounted what one arm retains. NOT measured: the pool's actual pinned bytes on a real model
+     (the tiny-model test shows the store never undercounts the pool), and any GPU figure.
    - **P0-2 fork admission: possible for whole blocks with Fuel's existing API; needs a fork entry point in Lightbulb.**
      Fuel's `register_prefix` takes the first N fully-filled blocks of a LIVE session, and the pool is token-agnostic, so blocks of tokens the
      parent generated register like prompt blocks; `add_session_sharing_prefix` (and `_with_params`, :2096, unused by Lightbulb) admits a
@@ -5623,7 +5628,7 @@ it is not).
 | A8 | TLS ACME: "for now, fall back to self-signed". | `src/tls.rs` | **fallback now opt-in (2026-11-28, BREAKING: `CertificateSource::Acme` gains `allow_self_signed_fallback`, default false = refuse to start with nothing cached).** ACME acquisition itself is STILL open: next is a design note (library choice, HTTP-01 vs TLS-ALPN, renewal), then the slice. The README's ACME section was stale (wrong field names, "Framework Ready") and is corrected. |
 | A9 | Drop the dead `user_sessions` table (PersistAnt design step 6, "its own later PR"). | `migrations/V3__create_sessions.sql`; DDL only in `persistant_migrate.rs` | **done 0.19.40** (V8 `DROP TABLE IF EXISTS user_sessions`; V3 untouched) |
 | A10 | auth-framework adoption (portfolio rule); `src/api/mod.rs:15` doc says "via auth-framework" but no such dependency exists (auth is bespoke api_keys + SHA-256). Fix the doc line now; adoption is a decision. | `Cargo.toml` has none | **PM ruling 2026-10-25: later**; fix the false doc line now. **Doc line DONE (checked 2026-11-22: `src/api/mod.rs` Security section says the auth-framework crate "is not a dependency"; `Cargo.toml` has no `auth-framework`).** Adoption is still later |
-| A11 | Admin/introspection endpoints planned by API_EXPOSURE_ANALYSIS (`/system/info`, `/model/info`, `/config/*`, `/cache/policy`) and an OpenAPI spec. | 0 route hits | open (low) |
+| A11 | Admin/introspection endpoints planned by API_EXPOSURE_ANALYSIS (`/system/info`, `/model/info`, `/config/*`, `/cache/policy`) and an OpenAPI spec. | first slice built (2026-11-28): **`GET /v1/lightbulb/admin/system/info`** (lightbulb version, serving device the loader chose or `null`, configured retention budget; admin-only like every route in `admin.rs`) and `cache/stats.total_size_bytes` now real (KV pinned by retained prefixes, upper bound; 0 with retention off). Still open: `/model/info`, `/config/*`, `/cache/policy`, OpenAPI. | open (low) |
 | A12 | Multimodal input (`image_url`), CLI multi-model and conversation export/import, WebSocket alternative to SSE. | 0 hits in `src/api` | **PM ruling 2026-10-25: defer all** |
 
 ### B. Engine, model and Fuel seam
