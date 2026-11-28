@@ -1442,6 +1442,18 @@ mod tests {
         );
     }
 
+    /// With no authenticated key at all (the layer in front never attached an `ApiKeyInfo`), `system/info` is 401, not served.
+    #[tokio::test]
+    async fn system_info_refuses_a_request_with_no_authenticated_key() {
+        let req = Request::builder()
+            .method("GET")
+            .uri("/v1/lightbulb/admin/system/info")
+            .body(Body::empty())
+            .unwrap();
+        let response = routes().with_state(state()).oneshot(req).await.unwrap();
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    }
+
     /// must stay an honest empty `Vec`, not a mocked entry, since no GPU
     /// telemetry source is wired.
     #[tokio::test]
