@@ -65,6 +65,11 @@ pub enum CertificateSource {
         cert_dir: PathBuf,
         /// Cache directory for ACME account keys
         cache_dir: PathBuf,
+        /// ACME acquisition is NOT implemented yet (ROADMAP A8). With nothing cached, `false` (the default)
+        /// REFUSES to start rather than serving a self-signed certificate the operator did not ask for; `true`
+        /// opts in to that fallback, which is logged at WARN on every start.
+        #[serde(default)]
+        allow_self_signed_fallback: bool,
     },
 }
 
@@ -129,6 +134,7 @@ impl CertificateManager {
                 contact_email,
                 cert_dir,
                 cache_dir,
+                allow_self_signed_fallback,
             } => {
                 info!("Getting ACME certificate for domains: {:?}", domains);
                 self.get_acme_certificate(
@@ -137,6 +143,7 @@ impl CertificateManager {
                     contact_email,
                     cert_dir,
                     cache_dir,
+                    *allow_self_signed_fallback,
                 )
                 .await?
             }
@@ -258,6 +265,7 @@ impl CertificateManager {
         _contact_email: &str,
         cert_dir: &Path,
         _cache_dir: &Path,
+        allow_self_signed_fallback: bool,
     ) -> Result<(Vec<u8>, Vec<u8>)> {
         info!(
             "Starting ACME certificate acquisition for domains: {:?}",
@@ -279,25 +287,15 @@ impl CertificateManager {
             }
         }
 
-        warn!(
-            "ACME certificate acquisition requires HTTP-01 challenge setup.\n\
-             To enable ACME:\n\
-             1. Integrate AcmeChallengeHandler into your HTTP server\n\
-             2. Add route for /.well-known/acme-challenge/\n\
-             3. Ensure server is accessible on port 80\n\
-             4. Complete instant-acme v0.8 integration\n\
-             \n\
-             For detailed implementation, see the AcmeChallengeHandler struct below.\n\
-             Falling back to self-signed certificate for now."
-        );
-
-        // For now, fall back to self-signed
+        if !allow_self_signed_fallback {
+            anyhow::bail!(
+                "ACME certificate acquisition is not implemented yet (ROADMAP A8) and no valid ACME certificate is                  cached in {cert_dir:?}, so there is no certificate to serve. Refusing to substitute a self-signed one:                  set `allow_self_signed_fallback` to opt in, or use CertificateSource::Existing or SelfSigned."
+            );
+        }
         let default_domain = "localhost".to_string();
         let common_name = domains.first().unwrap_or(&default_domain);
-
         warn!(
-            "Falling back to self-signed certificate for {}",
-            common_name
+            "SERVING A SELF-SIGNED CERTIFICATE for {common_name} instead of an ACME one: ACME acquisition is not              implemented (ROADMAP A8) and `allow_self_signed_fallback` is set. Clients will not trust it."
         );
         self.generate_self_signed_certificate(common_name, domains)
     }
@@ -468,6 +466,85 @@ mod tests {
         base64::engine::general_purpose::STANDARD
             .decode(base64_str)
             .unwrap()
+    }
+
+    fn acme_config(dir: &Path, allow: bool) -> TlsConfig {
+        TlsConfig {
+            enabled: true,
+            cert_source: CertificateSource::Acme {
+                directory_url: "https://acme.invalid/directory".to_string(),
+                domains: vec!["example.test".to_string()],
+                contact_email: "ops@example.test".to_string(),
+                cert_dir: dir.to_path_buf(),
+                cache_dir: dir.to_path_buf(),
+                allow_self_signed_fallback: allow,
+            },
+            https_bind_address: None,
+            force_https: false,
+        }
+    }
+
+    /// ACME is not implemented, so a configured ACME source with nothing cached must REFUSE rather than serve a
+    /// self-signed certificate the operator never asked for (it used to fall back, with only a log line).
+    #[tokio::test]
+    async fn acme_without_a_cached_certificate_refuses_to_serve_self_signed() {
+        let dir = TempDir::new().unwrap();
+        let manager = CertificateManager::new(acme_config(dir.path(), false));
+        let Err(err) = manager.get_server_config().await else {
+            panic!("ACME is unimplemented: it must not hand back a self-signed certificate");
+        };
+        assert!(
+            err.to_string().contains("allow_self_signed_fallback"),
+            "{err}"
+        );
+        assert!(
+            !dir.path().join("cert.pem").exists(),
+            "nothing may be generated on refusal"
+        );
+    }
+
+    /// The opt-in keeps today's behaviour for whoever asked for it: a self-signed certificate for the first domain.
+    #[tokio::test]
+    async fn acme_with_the_opt_in_serves_a_self_signed_certificate() {
+        let dir = TempDir::new().unwrap();
+        let manager = CertificateManager::new(acme_config(dir.path(), true));
+        let (cert_pem, _key) = manager.get_server_config().await.unwrap().unwrap();
+        let der = pem_to_der(&cert_pem);
+        let (_, cert) = parse_x509_certificate(&der).unwrap();
+        let cn = cert.subject().iter_common_name().next().unwrap();
+        assert_eq!(cn.as_str().unwrap(), "example.test");
+    }
+
+    /// A valid cached ACME certificate is served with or without the opt-in: the refusal is only for "nothing to serve".
+    #[tokio::test]
+    async fn acme_serves_a_valid_cached_certificate_without_the_opt_in() {
+        let dir = TempDir::new().unwrap();
+        let seed = CertificateManager::new(acme_config(dir.path(), false));
+        let (cert, key) = seed
+            .generate_self_signed_certificate("example.test", &["example.test".to_string()])
+            .unwrap();
+        std::fs::write(dir.path().join("acme_cert.pem"), &cert).unwrap();
+        std::fs::write(dir.path().join("acme_key.pem"), &key).unwrap();
+        let served = seed.get_server_config().await.unwrap().unwrap();
+        assert_eq!(
+            served.0, cert,
+            "the cached certificate must be what is served"
+        );
+    }
+
+    /// The flag defaults to false when a config file predates it.
+    #[test]
+    fn the_fallback_flag_defaults_to_refusing() {
+        let json = r#"{"type":"Acme","directory_url":"u","domains":["d"],"contact_email":"e","cert_dir":"c","cache_dir":"k"}"#;
+        let src: CertificateSource = serde_json::from_str(json).unwrap();
+        let CertificateSource::Acme {
+            allow_self_signed_fallback,
+            ..
+        } = src
+        else {
+            panic!("not an Acme source");
+        };
+        assert!(!allow_self_signed_fallback);
     }
 
     #[tokio::test]
