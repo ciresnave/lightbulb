@@ -219,16 +219,18 @@ let tls = TlsConfig {
 
 **Use case:** Production deployments with reverse proxies (nginx, Caddy, Traefik)
 
-#### 4. ACME/Let's Encrypt (Production - Framework Ready)
+#### 4. ACME/Let's Encrypt (NOT IMPLEMENTED: a cached certificate is served, nothing is acquired)
 
 ```rust
 let tls = TlsConfig {
     enabled: true,
     cert_source: CertificateSource::Acme {
-        domain: "api.example.com".to_string(),
-        email: "admin@example.com".to_string(),
-        cache_dir: "/var/lib/lightbulb/certs".to_string(),
-        production: true,
+        directory_url: "https://acme-v02.api.letsencrypt.org/directory".to_string(),
+        domains: vec!["api.example.com".to_string()],
+        contact_email: "admin@example.com".to_string(),
+        cert_dir: "/var/lib/lightbulb/certs".into(),
+        cache_dir: "/var/lib/lightbulb/acme".into(),
+        allow_self_signed_fallback: false, // default; see below
     },
     https_bind_address: Some("0.0.0.0:443".to_string()),
     force_https: true,
@@ -238,10 +240,10 @@ let tls = TlsConfig {
 **Features:**
 - HTTP-01 challenge handler infrastructure in place
 - ACME account and order management framework
-- Falls back to self-signed certificates if ACME acquisition fails
+- Serves a valid certificate already cached as `acme_cert.pem`/`acme_key.pem` in `cert_dir`
 - Certificate renewal logic with 30-day buffer
 
-**Status:** Framework implemented, full ACME integration pending. Currently falls back to self-signed certificates while ACME implementation is completed.
+**Status:** ACME acquisition is NOT implemented (ROADMAP A8). With no valid cached certificate, the server REFUSES to start rather than serve a self-signed certificate you did not ask for. Setting `allow_self_signed_fallback: true` opts in to the old behaviour (a self-signed certificate for the first domain, logged at WARN on every start). For a trusted certificate today use `CertificateSource::Existing` (for example behind Caddy or nginx).
 
 **Use case:** Production deployments without reverse proxy, direct internet-facing servers
 
@@ -310,10 +312,13 @@ pub enum CertificateSource {
     
     /// Acquire certificates via ACME protocol (Let's Encrypt)
     Acme {
-        domain: String,
-        email: String,
-        cache_dir: String,
-        production: bool,
+        directory_url: String,
+        domains: Vec<String>,
+        contact_email: String,
+        cert_dir: PathBuf,
+        cache_dir: PathBuf,
+        /// Default false: refuse instead of serving self-signed (acquisition is not implemented).
+        allow_self_signed_fallback: bool,
     },
 }
 ```
