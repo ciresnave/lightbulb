@@ -142,7 +142,16 @@ cache mechanics and OverMind on orchestration policy, with Lightbulb owning the 
      shared machine: indicative, not a benchmark**): with retention on, sharers took 6.0 / 5.5 / 4.7 s to first token (one with the donor
      already gone) against 146-209 s cold in the retention-off arm; the no-share control differed 1.125x between arms (the noise bar);
      completions bit-identical. A first run with the chain depth capped at 64 blocks (1024 of 1149 tokens) left ~125 tokens to prefill
-     and took 23-40 s: the cap is now 256 blocks. **No GPU number exists**; the default stays off until one does (slice 5).
+     and took 23-40 s: the cap is now 256 blocks.
+     **Slice 5, CPU n=5 (2026-11-28, `47783b4`, SmolLM2-135M Q8_0, ~1149-token prefix, 3 sharers, donor 4 tokens, retention 256 blocks, one machine at ~21% CPU):**
+     median first token for a sharer whose donor is gone 2.9 s (n=5) with retention against 129.5 s (n=5) without; live-donor sharers 3.2 s against
+     122.3 s (n=10 each); the no-share control moved 0.977x between arms (121.6 vs 118.8 s); completions bit-identical. The bench cannot tell a
+     retained splice from a cold admit per request: `cache_stats.hits` 20 (on) vs 5 (off) is the evidence.
+     **GPU: no usable number.** TinyLlama-1.1B Q4_0 under gpu-run (`fuel-cuda`, ~1226 tokens, n=5): sharer TTFT 3.4-3.5 s on vs ~127 s off, bit-identical, control
+     0.992x, but a cold prefill of 128 s and ~10 tok/s decode are CPU-class, and that run did not name its device (auto-select can fall back to the CPU).
+     A probe with `LIGHTBULB_DEVICE=cuda:0` set (no panic, so the card opened; ~157 tokens, n=1) gave the same class: cold 12-14 s, retained 3.0 s.
+     So the quantized serving path's prefill is slow on this build and the GPU row does not isolate retention from that; `kv_bytes_resident`
+     was not measured. The default stays off until a GPU row exists.
    - **P0-2 fork admission: possible for whole blocks with Fuel's existing API; needs a fork entry point in Lightbulb.**
      Fuel's `register_prefix` takes the first N fully-filled blocks of a LIVE session, and the pool is token-agnostic, so blocks of tokens the
      parent generated register like prompt blocks; `add_session_sharing_prefix` (and `_with_params`, :2096, unused by Lightbulb) admits a
