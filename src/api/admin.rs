@@ -67,6 +67,7 @@ pub fn routes() -> Router<AppState> {
         .route("/v1/lightbulb/admin/scheduler/queue", get(scheduler_queue))
         .route("/v1/lightbulb/admin/scheduler/stats", get(scheduler_stats))
         .route("/v1/lightbulb/admin/metrics", get(system_metrics))
+        .route("/v1/lightbulb/admin/system/info", get(system_info))
         .route("/v1/lightbulb/admin/api-keys", post(create_api_key))
         .route("/v1/lightbulb/admin/api-keys/{id}", delete(revoke_api_key))
         .route(
@@ -118,8 +119,10 @@ pub struct LayerCacheStats {
 /// DETECTION counts, not a measure of compute actually saved -- see
 /// `CACHE_METRICS_LIVE`'s doc comment (`src/engine/model_runner.rs`) for why
 /// that distinction matters and what would need to change to close it.
-/// `total_size_bytes` stays an honest `0`: the index stores token-hash
-/// chains, not KV bytes, so there is nothing real to report there yet.
+/// `total_size_bytes` is the KV the RETAINED prefixes pin (an upper bound:
+/// pinned blocks times the model's bytes per block); it is `0` when prefix
+/// retention is off (the default), because the index itself stores token-hash
+/// chains, not KV bytes.
 async fn cache_stats(State(state): State<AppState>) -> impl IntoResponse {
     let stats = state
         .cache_stats
@@ -403,6 +406,27 @@ async fn system_metrics(State(state): State<AppState>) -> impl IntoResponse {
         gpu_metrics: vec![],
     };
 
+    (StatusCode::OK, Json(response))
+}
+
+/// What this process is and how it is configured, read-only. Sits behind the admin check like every route here.
+#[derive(Debug, Clone, Serialize)]
+pub struct SystemInfoResponse {
+    /// The lightbulb crate version serving this request.
+    pub lightbulb_version: &'static str,
+    /// The device the model loader selected ("cuda:0", "cpu"), or `null` before any model load has selected one.
+    /// This is the field that tells a `LIGHTBULB_DEVICE=auto` run that fell back to the CPU from one on the card.
+    pub serving_device: Option<String>,
+    /// `LIGHTBULB_PREFIX_RETENTION_BLOCKS` as configured (0 = retention off). Retention also needs prefix sharing on.
+    pub prefix_retention_blocks: usize,
+}
+
+async fn system_info(State(state): State<AppState>) -> impl IntoResponse {
+    let response = SystemInfoResponse {
+        lightbulb_version: env!("CARGO_PKG_VERSION"),
+        serving_device: crate::model_fuel::device::chosen(),
+        prefix_retention_blocks: state.config.model_prefix_retention_blocks,
+    };
     (StatusCode::OK, Json(response))
 }
 
@@ -1375,6 +1399,61 @@ mod tests {
     /// `system_metrics` must report the machine's real total memory (a
     /// hardcoded-zero stub would read 0 here), and `cpu_usage_percent` must
     /// be a real, finite reading rather than a fixed sentinel. `gpu_metrics`
+    /// `system/info` is read-only and admin-only: a user-role key is refused, an admin key reads the crate version and the
+    /// configured retention budget (set to a non-default value so a hardcoded 0 cannot pass).
+    #[tokio::test]
+    async fn system_info_is_admin_only_and_reports_real_values() {
+        let mut st = state();
+        st.config.model_prefix_retention_blocks = 7;
+        let get = |role: &str| {
+            Request::builder()
+                .method("GET")
+                .uri("/v1/lightbulb/admin/system/info")
+                .extension(key_info(role))
+                .body(Body::empty())
+                .unwrap()
+        };
+        let denied = routes()
+            .with_state(st.clone())
+            .oneshot(get("user"))
+            .await
+            .unwrap();
+        assert_eq!(
+            denied.status(),
+            StatusCode::FORBIDDEN,
+            "a user key must not read system info"
+        );
+
+        let ok = routes().with_state(st).oneshot(get("admin")).await.unwrap();
+        assert_eq!(ok.status(), StatusCode::OK);
+        let bytes = axum::body::to_bytes(ok.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let body: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(
+            body["lightbulb_version"],
+            env!("CARGO_PKG_VERSION"),
+            "{body:?}"
+        );
+        assert_eq!(body["prefix_retention_blocks"], 7, "{body:?}");
+        assert!(
+            body["serving_device"].is_null() || body["serving_device"].is_string(),
+            "{body:?}"
+        );
+    }
+
+    /// With no authenticated key at all (the layer in front never attached an `ApiKeyInfo`), `system/info` is 401, not served.
+    #[tokio::test]
+    async fn system_info_refuses_a_request_with_no_authenticated_key() {
+        let req = Request::builder()
+            .method("GET")
+            .uri("/v1/lightbulb/admin/system/info")
+            .body(Body::empty())
+            .unwrap();
+        let response = routes().with_state(state()).oneshot(req).await.unwrap();
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    }
+
     /// must stay an honest empty `Vec`, not a mocked entry, since no GPU
     /// telemetry source is wired.
     #[tokio::test]

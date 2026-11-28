@@ -56,8 +56,10 @@ pub struct PrefixCacheStats {
     /// by the now-deleted `PrefixKvCache::stats` from `entry_count()`/
     /// `current_size_bytes()` at snapshot time — these two were tracked in
     /// separate locks from the hit/miss counters above, so this struct was a
-    /// composed snapshot, not a single atomic read. Nothing writes this pair
-    /// today; see `docs/FUEL-GAPS-FROM-CANDLE-REMOVAL.md`.
+    /// composed snapshot, not a single atomic read. Today the serving driver writes
+    /// `entries` (prefix-index entries) and `size_bytes` (an UPPER BOUND on the KV bytes the
+    /// retained prefixes pin: block count times the model's bytes per block; 0 when retention
+    /// is off); see `docs/PREFIX-CACHE-DESIGN.md`.
     pub entries: usize,
     pub size_bytes: usize,
 }

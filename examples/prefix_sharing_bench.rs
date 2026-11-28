@@ -198,6 +198,8 @@ struct ArmResult {
     rows: Vec<(String, bool, Outcome)>,
     donor_text: String,
     hits: usize,
+    /// `cache_stats.size_bytes` at the end of the arm: the KV the retained prefixes pin (an upper bound).
+    retained_bytes: usize,
     prompt_tokens: usize,
 }
 
@@ -317,7 +319,11 @@ fn run_arm(path: &str, sharing: bool, cfg: &Cfg) -> ArmResult {
     for rep in 0..cfg.reps {
         run_rep(&tx, cfg, rep, &prefix, &unrelated, &mut res);
     }
-    res.hits = stats.lock().unwrap().hits;
+    {
+        let s = stats.lock().unwrap();
+        res.hits = s.hits;
+        res.retained_bytes = s.size_bytes;
+    }
     res
 }
 
@@ -377,8 +383,8 @@ impl Cfg {
 
 fn print_arm(r: &ArmResult, retention_blocks: usize) {
     println!(
-        "  prefix prompt ~{} tokens; cache_stats.hits = {}; retention budget = {} blocks",
-        r.prompt_tokens, r.hits, retention_blocks
+        "  prefix prompt ~{} tokens; cache_stats.hits = {}; retention budget = {} blocks; cache_stats.size_bytes (KV pinned by retained prefixes, upper bound) = {}",
+        r.prompt_tokens, r.hits, retention_blocks, r.retained_bytes
     );
     for (l, live, o) in &r.rows {
         println!(
