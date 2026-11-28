@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.29.3 — api: POST /api/embed (Ollama shape) over the shared embedding core; typed refusal for a model with no embedding head
+
+Adds the Ollama-shaped `POST /api/embed` (input string or list, `dimensions`, `truncate`, `options`/`keep_alive` accepted; response `embeddings`, `total_duration`, `load_duration`, `prompt_eval_count`; error body `{"error": ...}`), mounted with the OpenAI API under the same switch and authentication. It shares `validate`/`build_response` with `/v1/embeddings`, whose model lookup is now a shared helper with unchanged wording. A chat model or any model with no embedding head is a 400 `does not support embeddings`. Stub encoder; no real vectors; no parity vs Ollama (not measured). Deviation: `truncate=true` over-length is a 400 (the server does not truncate yet). Tests: 5 new route tests (red first: 501 skeleton) and the 7 existing `/v1/embeddings` route tests.
+
 ## 0.29.2 — docs: A8 ACME design note (HTTP-01 first, redirect exemption, swappable certificate, test plan)
 
 Adds docs/A8-ACME-DESIGN.md and points the ROADMAP A8 row at it. States what exists at e477df2 (instant-acme 0.8.5 already a dependency, AcmeChallengeHandler unused, one-shot ServerConfig, no redirect exemption, default HTTP port 8080), the decisions proposed, a test plan with no real CA in CI, and what is not measured: nothing was run against any CA. Docs only.
