@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.29.1 — admin: GET /v1/lightbulb/admin/system/info; cache stats total_size_bytes reports the KV pinned by retained prefixes
+
+Adds a read-only admin route `system/info` (lightbulb version, the serving device the loader chose or null, the configured prefix-retention budget), behind the same admin-role check as the other admin routes (a user key gets 403). `cache/stats` `total_size_bytes` was always 0; it is now the KV bytes the retained prefixes pin (pinned blocks x the model bytes per KV block, an upper bound; 0 with retention off, the default). The prefix_sharing_bench prints it. Tests: system/info is admin-only and reports real values (retention set to 7 so a hardcoded 0 fails); the engine publishes pinned x block bytes and resets on clear (red first: 0 vs 4000). One real-model reading in ROADMAP: 26,542,080 B = 36 blocks on SmolLM2-135M, an upper bound.
+
 ## 0.29.0 — **BREAKING**: `CertificateSource::Acme` gains `allow_self_signed_fallback`; ACME with nothing cached now refuses instead of serving self-signed
 
 ACME acquisition is not implemented, and `get_acme_certificate` used to substitute a self-signed certificate with only a log line. It now returns an error unless the new `allow_self_signed_fallback` (default `false`, `#[serde(default)]`) is set; with it set the fallback is generated and logged at WARN on every start. A valid cached `acme_cert.pem`/`acme_key.pem` is served either way. Tests: refuse by default (red first: the old code returned a certificate), opt-in serves, cached cert served without the opt-in, flag defaults to false. README ACME section corrected (it documented fields that do not exist). Library API only: no CLI or environment setting reaches ACME today.
