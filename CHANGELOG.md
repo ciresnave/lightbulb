@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.29.0 — **BREAKING**: `CertificateSource::Acme` gains `allow_self_signed_fallback`; ACME with nothing cached now refuses instead of serving self-signed
+
+ACME acquisition is not implemented, and `get_acme_certificate` used to substitute a self-signed certificate with only a log line. It now returns an error unless the new `allow_self_signed_fallback` (default `false`, `#[serde(default)]`) is set; with it set the fallback is generated and logged at WARN on every start. A valid cached `acme_cert.pem`/`acme_key.pem` is served either way. Tests: refuse by default (red first: the old code returned a certificate), opt-in serves, cached cert served without the opt-in, flag defaults to false. README ACME section corrected (it documented fields that do not exist). Library API only: no CLI or environment setting reaches ACME today.
+
 ## 0.28.6 — docs: A6 embeddings routes design note (Ollama /api/embed, what Fuel can and cannot serve)
 
 Adds docs/A6-EMBEDDINGS-ROUTES-DESIGN.md and a dated A6 ROADMAP line recording that the PM superseded the 2026-10-25 deferral (AS RELAYED by pm-kernels; not a decision of this lane, and the PM's own words were not read). Findings from Fuel (pooled vectors only for stella_v5/nvembed_v2; no GGUF encoder loader) are tabulated; the /api/embed shape is cited from Ollama docs/api.md; what is not measured is listed. Docs only.
