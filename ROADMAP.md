@@ -150,8 +150,13 @@ cache mechanics and OverMind on orchestration policy, with Lightbulb owning the 
      **GPU: no usable number.** TinyLlama-1.1B Q4_0 under gpu-run (`fuel-cuda`, ~1226 tokens, n=5): sharer TTFT 3.4-3.5 s on vs ~127 s off, bit-identical, control
      0.992x, but a cold prefill of 128 s and ~10 tok/s decode are CPU-class, and that run did not name its device (auto-select can fall back to the CPU).
      A probe with `LIGHTBULB_DEVICE=cuda:0` set (no panic, so the card opened; ~157 tokens, n=1) gave the same class: cold 12-14 s, retained 3.0 s.
-     So the quantized serving path's prefill is slow on this build and the GPU row does not isolate retention from that; `kv_bytes_resident`
-     was not measured. The default stays off until a GPU row exists.
+     **Why (profiled 2026-11-28, Fuel 0.60.0, lightbulb `7f4dafb`, RTX 4070, nsys 2026.1.3, SmolLM2-135M f16, 145-token prompt, n=1 run covering four requests):**
+     not the quantized path (f16 is as slow: cold prefill CPU 7.0 s, cuda 14.3 s; Q8_0 CPU 27.7 s, cuda 15.1 s) and not weight copies (host-to-device 1.2% of
+     the span). Fuel's paged prefill feeds the prompt ONE TOKEN per forward (`multi_session.rs` `prefill_pass`; `Op::PagedAttn` is decode-only), so
+     prefill runs at decode speed (~10-12 tok/s) and is launch-bound: 922,724 kernels and 979,135 memsets over 56.6 s, GPU busy 26%. Sent to Fuel as a
+     [FINDING]. Not measured: host time outside the CUDA API, a single isolated prefill, `kv_bytes_resident`. A GPU retention number needs
+     Fuel's prefill fixed first (retention still saves the whole prefill it skips, so the effect should grow, but that is a prediction, not a measurement).
+     The default stays off until a GPU row exists.
    - **P0-2 fork admission: possible for whole blocks with Fuel's existing API; needs a fork entry point in Lightbulb.**
      Fuel's `register_prefix` takes the first N fully-filled blocks of a LIVE session, and the pool is token-agnostic, so blocks of tokens the
      parent generated register like prompt blocks; `add_session_sharing_prefix` (and `_with_params`, :2096, unused by Lightbulb) admits a

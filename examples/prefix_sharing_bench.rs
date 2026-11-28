@@ -451,11 +451,17 @@ fn main() {
     // `LB_ON_FIRST=1` runs the sharing arm first so a capped run still yields
     // the arm under test; `arms` is put back in OFF, ON order below.
     let on_first = std::env::var("LB_ON_FIRST").as_deref() == Ok("1");
+    // `LB_ARMS=off|on` runs ONE arm (profiling a single cold prefill); the OFF/ON comparison is skipped.
+    let only = std::env::var("LB_ARMS").ok();
     for sharing in if on_first {
         [true, false]
     } else {
         [false, true]
     } {
+        match (only.as_deref(), sharing) {
+            (Some("off"), true) | (Some("on"), false) => continue,
+            _ => {}
+        }
         println!(
             "
 === arm: prefix_sharing = {sharing} ==="
@@ -463,12 +469,18 @@ fn main() {
         report_load("arm start");
         let r = run_arm(&path, sharing, &cfg);
         report_load("arm end");
+        println!(
+            "  device chosen: {}",
+            lightbulb::model_fuel::device::chosen().unwrap_or_else(|| "none".into())
+        );
         print_arm(&r, if sharing { cfg.retention_blocks } else { 0 });
         arms.push(r);
     }
     if on_first {
         arms.reverse();
     }
-    compare_arms(&arms[0], &arms[1]);
+    if arms.len() == 2 {
+        compare_arms(&arms[0], &arms[1]);
+    }
     report_load("end");
 }
