@@ -2,8 +2,7 @@
 
 Status: DESIGN, no code. Opened 2026-11-28 (lane: lightbulb), after #358 made the silent self-signed fallback opt-in
 (`CertificateSource::Acme.allow_self_signed_fallback`, default false). ACME itself is still unimplemented: with nothing cached the
-server refuses to start. This note decides what the implementation has to do; it does not issue a certificate and nothing here was run
-against a real CA.
+server refuses to start. This note decides what the implementation has to do; it does not issue a certificate, and nothing was run against any CA.
 
 ## 1. Facts at `e477df2` (read from the tree; controls stated)
 
