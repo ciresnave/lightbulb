@@ -474,10 +474,18 @@ current for as long as they were wrong. That is the whole argument for stamping
 them, and #50 had already corrected two *different* stale numbers in this same
 block without touching these, because these were still true that morning.
 
-The four this reader still cannot open are `tinyllamas-stories-260k-f32.gguf`
-(GGUF v1 — u32 counts and string lengths, a second parse path rather than one
-more accepted version) and three SmolLM2 quantizations (`IQ3_XS`, `IQ4_XS`,
-`Q2_K` — unknown dtype).
+**Re-measured 2026-11-28 at `71f4ad7` (corpus `C:/Models/gguf-corpus`, 34 files in
+`gguf_corpus_sweep`, 14 weight-bearing + 4 synthetic in `gguf_dtype_census`): ONE file
+cannot be opened, not four.** `tinyllamas-stories-260k-f32.gguf` is GGUF v1 (u32 counts and
+string lengths; the reader answers `Unsupported GGUF version: 1`; header read: magic `GGUF`,
+version 1, 48 tensors, 18 key-values), a second parse path rather than one more accepted
+version. The three SmolLM2 files (`IQ3_XS`, `IQ4_XS`, `Q2_K`) now open: Fuel accepts the IQ
+dtype codes, `gguf_dtype_census` reports `refused: 0`, and their tokenizers rebuild. Their
+names mislead: `Q2_K.gguf` holds Q3_K (code 11) and IQ4_NL tensors, `IQ3_XS.gguf` holds IQ3_S
+(21) and IQ4_NL (20). Separately, the sweep REFUSES six files for their tokenizer, not their
+tensors (`aquila`, `gpt-neox`: `tokenizer.ggml.pre` absent; `mpt`: pre `mpt`; `bert-bge`,
+`gemma-4`, `nomic-bert-moe`: a tokenizer model other than llama/gpt2): 27 rebuilt, 7 refused
+including the v1 file.
 
 ⚠️ **The scope in that first line is a correction, not decoration.** This block
 first read "30 files / 17 vocabularies" with five files excluded as having "no
@@ -777,8 +785,16 @@ closed is an honest gap.** These are open work, not false claims.
   `src/model/awq_qwen3.rs` named here no longer exist, deleted entirely in the candlelight
   removal (#195, 0.16.0, 2026-10-22). See "AWQ validation — blocked on a verified Fuel-side
   path" below for the current state.
-- **Quantization has open dtype holes** — `src/quantization/mod.rs:245` and `:325`
-  bail for unlisted dtypes, on both quantize and dequantize.
+- **Quantization has open dtype holes** — `src/quantization/mod.rs`'s `dequantize_tensor` and
+  `quantize_tensor` handle only Q4_0 and Q8_0; every other dtype (F32, F16, Q4_1, Q5_0, Q5_1,
+  Q8_1, Q2K, Q3K, **Q4K**, Q5K, Q6K, Q8K, and the IQ codes, which fall in the same `_` arm) is a typed `bail!` naming the dtype, pinned by a test
+  per direction (2026-11-28). **Q4K was a live panic until then**: the arm called `ggml-quants`
+  0.1.0's `Q4K::quantize`/`dequantize`, which are `todo!()` (`structs/q4_k.rs:26`), and the module's
+  own doc example used it; both arms are now a typed error. Nothing outside `src/quantization` calls
+  these two functions (serving loads through Fuel), so this was a library-API panic, not a
+  serving-path one. Note the corpus: 11 of 14 weight-bearing GGUFs carry a dtype outside
+  {F32, Q4_0, Q8_0} (Q4_K_M, Q5_K_S, Q6_K, Q2_K, the IQ files, f16), so
+  `extract_tensor_f32` would refuse them; every GGUF has F32 tensors, which it also refuses.
 
 ### And one class that is neither: parameters accepted and discarded
 
