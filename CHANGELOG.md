@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.28.3 — docs: ROADMAP records the GPU prefill profile; bench LB_ARMS knob
+
+ROADMAP P0-1 (a) now says why the GPU retention run is inconclusive: Fuel paged prefill is one token per forward and launch-bound (nsys, n=1, SmolLM2-135M f16). `prefix_sharing_bench` gains `LB_ARMS=off|on` (run one arm, for profiling) and prints the device it chose. Example and docs only.
+
 ## 0.28.2 — docs: ROADMAP records the prefix-retention slice 5 measurements
 
 ROADMAP P0-1 (a) now holds the slice 5 numbers: CPU n=5 on SmolLM2-135M (retained sharer 2.9 s vs 129.5 s cold, control 0.977x, bit-identical) and a GPU run that is stated as inconclusive (CPU-class timings, device not named in the long run). Docs only; no code change.
