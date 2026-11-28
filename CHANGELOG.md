@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.29.2 — docs: A8 ACME design note (HTTP-01 first, redirect exemption, swappable certificate, test plan)
+
+Adds docs/A8-ACME-DESIGN.md and points the ROADMAP A8 row at it. States what exists at e477df2 (instant-acme 0.8.5 already a dependency, AcmeChallengeHandler unused, one-shot ServerConfig, no redirect exemption, default HTTP port 8080), the decisions proposed, a test plan with no real CA in CI, and what is not measured: nothing was run against any CA. Docs only.
+
 ## 0.29.1 — admin: GET /v1/lightbulb/admin/system/info; cache stats total_size_bytes reports the KV pinned by retained prefixes
 
 Adds a read-only admin route `system/info` (lightbulb version, the serving device the loader chose or null, the configured prefix-retention budget), behind the same admin-role check as the other admin routes (a user key gets 403). `cache/stats` `total_size_bytes` was always 0; it is now the KV bytes the retained prefixes pin (pinned blocks x the model bytes per KV block, an upper bound; 0 with retention off, the default). The prefix_sharing_bench prints it. Tests: system/info is admin-only and reports real values (retention set to 7 so a hardcoded 0 fails); the engine publishes pinned x block bytes and resets on clear (red first: 0 vs 4000). One real-model reading in ROADMAP: 26,542,080 B = 36 blocks on SmolLM2-135M, an upper bound.
