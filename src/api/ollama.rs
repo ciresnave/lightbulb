@@ -6,6 +6,7 @@
 //! `docs/api.md` "Generate Embeddings" (read 2026-11-28); what the docs do not say is NOT guessed here (see the
 //! design note section 6): error-body wording, the duration unit's documentation, normalisation of real Ollama.
 
+use std::sync::Arc;
 use std::time::Instant;
 
 use axum::{
@@ -18,9 +19,10 @@ use axum::{
 use serde::{Deserialize, Serialize};
 
 use crate::api::AppState;
+use crate::api::manager::Lease;
 use crate::api::openai::embeddings::{
-    EmbeddingError, EmbeddingInput, EmbeddingRequest, EmbeddingValue, ErrorKind, build_response,
-    validate,
+    EmbeddingError, EmbeddingInput, EmbeddingRequest, EmbeddingResponse, EmbeddingValue, ErrorKind,
+    LoadedEmbedder, build_response, validate,
 };
 use crate::api::openai::embeddings_route::{Lookup, lookup};
 
@@ -40,10 +42,16 @@ pub struct EmbedRequest {
     #[serde(default)]
     pub dimensions: Option<usize>,
     #[serde(default)]
-    #[allow(dead_code)]
+    #[allow(
+        dead_code,
+        reason = "accepted so Ollama clients that send it are not refused; it does not change an embedding here"
+    )]
     pub options: Option<serde_json::Value>,
     #[serde(default)]
-    #[allow(dead_code)]
+    #[allow(
+        dead_code,
+        reason = "accepted so Ollama clients that send it are not refused; it does not change an embedding here"
+    )]
     pub keep_alive: Option<serde_json::Value>,
 }
 
@@ -123,48 +131,53 @@ fn from_embedding_error(e: EmbeddingError, truncate: bool) -> Response {
     ollama_error(status, message)
 }
 
-async fn embed(State(state): State<AppState>, Json(req): Json<EmbedRequest>) -> Response {
-    let started = Instant::now();
-    let texts = match texts_of(&req.input) {
-        Ok(t) => t,
-        Err(m) => return bad(m),
-    };
-    let (loaded, _lease) = match lookup(&state, &req.model).await {
-        Ok(found) => found,
-        Err(Lookup::Rejected(response)) => return *response,
-        Err(Lookup::NotLoaded) => return bad(format!("model \"{}\" is not loaded", req.model)),
-        Err(Lookup::NotEmbedding) => {
-            return bad(format!(
-                "model \"{}\" does not support embeddings: it has no embedding head",
-                req.model
-            ));
-        }
-    };
-    let load_duration = u64::try_from(started.elapsed().as_nanos()).unwrap_or(u64::MAX);
-    let truncate = req.truncate.unwrap_or(true);
-    let name = req.model.clone();
-    let core_request = EmbeddingRequest {
-        model: req.model,
-        input: EmbeddingInput::Many(texts),
-        encoding_format: None,
-        dimensions: req.dimensions,
-        user: None,
-    };
+fn nanos_since(started: Instant) -> u64 {
+    u64::try_from(started.elapsed().as_nanos()).unwrap_or(u64::MAX)
+}
+
+/// The encoder for `model` and the lease that pins it, or the response to send instead. A chat model (no embedding
+/// head) and an unknown name are 400s that name the model.
+async fn resolve(
+    state: &AppState,
+    model: &str,
+) -> Result<(Arc<LoadedEmbedder>, Option<Lease>), Box<Response>> {
+    lookup(state, model).await.map_err(|e| match e {
+        Lookup::Rejected(response) => response,
+        Lookup::NotLoaded => Box::new(bad(format!("model \"{model}\" is not loaded"))),
+        Lookup::NotEmbedding => Box::new(bad(format!(
+            "model \"{model}\" does not support embeddings: it has no embedding head"
+        ))),
+    })
+}
+
+/// Validate and run the shared core off the async runtime (a forward pass is blocking CPU/GPU work).
+async fn run_core(
+    loaded: Arc<LoadedEmbedder>,
+    request: EmbeddingRequest,
+    truncate: bool,
+) -> Result<EmbeddingResponse, Box<Response>> {
+    let name = request.model.clone();
     let done = tokio::task::spawn_blocking(move || {
-        let v = validate(&core_request, &loaded.spec)?;
+        let v = validate(&request, &loaded.spec)?;
         build_response(&name, &v, &loaded.spec, loaded.embedder.as_ref())
     })
     .await;
-    let response = match done {
-        Ok(Ok(r)) => r,
-        Ok(Err(e)) => return from_embedding_error(e, truncate),
-        Err(join) => {
-            return ollama_error(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                format!("the embedding task failed: {join}"),
-            );
-        }
-    };
+    match done {
+        Ok(Ok(response)) => Ok(response),
+        Ok(Err(e)) => Err(Box::new(from_embedding_error(e, truncate))),
+        Err(join) => Err(Box::new(ollama_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("the embedding task failed: {join}"),
+        ))),
+    }
+}
+
+/// The core's OpenAI-shaped response as Ollama's `/api/embed` body (float vectors; the core is asked for floats).
+fn embed_response(
+    response: EmbeddingResponse,
+    load_duration: u64,
+    started: Instant,
+) -> EmbedResponse {
     let embeddings = response
         .data
         .into_iter()
@@ -173,12 +186,35 @@ async fn embed(State(state): State<AppState>, Json(req): Json<EmbedRequest>) -> 
             EmbeddingValue::Base64(_) => Vec::new(),
         })
         .collect();
-    Json(EmbedResponse {
+    EmbedResponse {
         model: response.model,
         embeddings,
-        total_duration: u64::try_from(started.elapsed().as_nanos()).unwrap_or(u64::MAX),
+        total_duration: nanos_since(started),
         load_duration,
         prompt_eval_count: response.usage.prompt_tokens,
-    })
-    .into_response()
+    }
+}
+
+async fn embed(State(state): State<AppState>, Json(req): Json<EmbedRequest>) -> Response {
+    let started = Instant::now();
+    let texts = match texts_of(&req.input) {
+        Ok(t) => t,
+        Err(m) => return bad(m),
+    };
+    let (loaded, _lease) = match resolve(&state, &req.model).await {
+        Ok(found) => found,
+        Err(response) => return *response,
+    };
+    let load_duration = nanos_since(started);
+    let core_request = EmbeddingRequest {
+        model: req.model,
+        input: EmbeddingInput::Many(texts),
+        encoding_format: None,
+        dimensions: req.dimensions,
+        user: None,
+    };
+    match run_core(loaded, core_request, req.truncate.unwrap_or(true)).await {
+        Ok(response) => Json(embed_response(response, load_duration, started)).into_response(),
+        Err(response) => *response,
+    }
 }
