@@ -161,24 +161,82 @@ fn run_cycle(
     // compiling, so it is run and not timed, then `repeats` timed requests follow.
     let _ = one_request(&tx, text, max_new.min(8));
     let opened_after_load = lightbulb::model_fuel::device::cuda_devices_opened();
+    let row = measure(&tx, text, repeats, max_new, reference, opened_after_load);
+    drop(tx);
+    handle.join().expect("the engine thread panicked");
+    row
+}
+
+/// `repeats` timed requests on an already-running engine; the median TTFT and decode rate.
+fn measure(
+    tx: &Sender,
+    text: &str,
+    repeats: usize,
+    max_new: usize,
+    reference: &mut Option<String>,
+    opened: usize,
+) -> Cycle {
     let mut ttft = Vec::new();
     let mut tps = Vec::new();
     let mut same = true;
     for _ in 0..repeats {
-        let (t, out) = one_request(&tx, text, max_new);
+        let (t, out) = one_request(tx, text, max_new);
         same &= reference.get_or_insert_with(|| out.clone()) == &out;
         assert!(t.tokens > 0);
         ttft.push(t.ttft.as_secs_f64() * 1e3);
         tps.push(t.decode_tps);
     }
-    drop(tx);
-    handle.join().expect("the engine thread panicked");
     Cycle {
-        opened_after_load,
+        opened_after_load: opened,
         ttft_ms: median(ttft),
         decode_tps: median(tps),
         same_text: same,
     }
+}
+
+/// A read-only `nvidia-smi` query (SM clock MHz, temperature C, power W), or why there is none. Printed per cycle so a
+/// thermal or power throttle shows next to the latency it would explain.
+fn gpu_state() -> String {
+    let out = std::process::Command::new("nvidia-smi")
+        .args([
+            "--query-gpu=clocks.sm,temperature.gpu,power.draw",
+            "--format=csv,noheader",
+        ])
+        .output();
+    match out {
+        Ok(o) if o.status.success() => String::from_utf8_lossy(&o.stdout).trim().to_string(),
+        _ => "nvidia-smi unavailable".into(),
+    }
+}
+
+/// CONTROL (`LB_SAME_ENGINE=1`): ONE load, then `batches` timed batches on the SAME engine, no unload or reload. The
+/// pool sees one context, so a step here would point at heat or other load, not at the context count.
+fn same_engine(
+    path: &str,
+    text: &str,
+    ctx: usize,
+    repeats: usize,
+    max_new: usize,
+    batches: usize,
+    reference: &mut Option<String>,
+) {
+    let (tx, handle) = start_runner(path, ctx);
+    let _ = one_request(&tx, text, max_new.min(8));
+    for batch in 0..batches {
+        let opened = lightbulb::model_fuel::device::cuda_devices_opened();
+        let row = measure(&tx, text, repeats, max_new, reference, opened);
+        println!(
+            "  batch {batch}: device {}, contexts opened so far {}, TTFT {:.1} ms, decode {:.2} tok/s, text identical: {}",
+            lightbulb::model_fuel::device::chosen().unwrap_or_else(|| "none".into()),
+            row.opened_after_load,
+            row.ttft_ms,
+            row.decode_tps,
+            row.same_text
+        );
+        println!("    gpu (sm MHz, C, W): {}", gpu_state());
+    }
+    drop(tx);
+    handle.join().expect("the engine thread panicked");
 }
 
 fn main() {
@@ -194,6 +252,9 @@ fn main() {
     );
 
     let mut reference = None;
+    if env_usize("LB_SAME_ENGINE", 0) == 1 {
+        return same_engine(&path, &text, ctx, repeats, max_new, cycles, &mut reference);
+    }
     let mut rows = Vec::new();
     for cycle in 0..cycles {
         let row = run_cycle(&path, &text, ctx, repeats, max_new, &mut reference);
@@ -202,6 +263,7 @@ fn main() {
             "  cycle {cycle}: device {device}, contexts opened so far {}, TTFT {:.1} ms, decode {:.2} tok/s, text identical to cycle 0: {}",
             row.opened_after_load, row.ttft_ms, row.decode_tps, row.same_text
         );
+        println!("    gpu (sm MHz, C, W): {}", gpu_state());
         if !device.starts_with("cuda") {
             println!(
                 "device is {device}, not CUDA: there are no CUDA contexts to count; stopping (nothing measured)."
