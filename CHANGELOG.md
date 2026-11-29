@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.29.4 — tls: ACME HTTP-01 challenge responder is answered before the HTTPS redirect and authentication (slice 1, no issuance yet)
+
+Adds `tls::with_acme_challenge`, which mounts the existing `AcmeChallengeHandler` as the outermost layer, and wires it into `serve` only when TLS is enabled with an ACME certificate source. A CA validates over plain HTTP, so `/.well-known/acme-challenge/{token}` must not be redirected to HTTPS or require an API key. Tests (red first: 308 where 200/404 were expected): a known token is 200 with its key authorisation over plain HTTP, an unknown token is 404, any other path (including another `.well-known` path) is still redirected. No issuance flow adds tokens yet, so every token is 404 today; nothing was run against any CA. The `serve` wiring is not covered by a test.
+
 ## 0.29.3 — api: POST /api/embed (Ollama shape) over the shared embedding core; typed refusal for a model with no embedding head
 
 Adds the Ollama-shaped `POST /api/embed` (input string or list, `dimensions`, `truncate`, `options`/`keep_alive` accepted; response `embeddings`, `total_duration`, `load_duration`, `prompt_eval_count`; error body `{"error": ...}`), mounted with the OpenAI API under the same switch and authentication. It shares `validate`/`build_response` with `/v1/embeddings`, whose model lookup is now a shared helper with unchanged wording. A chat model or any model with no embedding head is a 400 `does not support embeddings`. Stub encoder; no real vectors; no parity vs Ollama (not measured). Deviation: `truncate=true` over-length is a 400 (the server does not truncate yet). Tests: 5 new route tests (red first: 501 skeleton) and the 7 existing `/v1/embeddings` route tests.
