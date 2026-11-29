@@ -90,6 +90,7 @@ impl ApiServer {
         // OpenAI-compatible API
         if self.state.config.enable_openai_api {
             router = router.merge(openai::routes());
+            router = router.merge(super::ollama::routes());
         }
 
         // Admin API

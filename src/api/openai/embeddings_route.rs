@@ -35,36 +35,54 @@ fn from_embedding_error(e: EmbeddingError) -> Response {
     error(status, e.message, e.param)
 }
 
+/// Why [`lookup`] found no encoder. The OpenAI and Ollama routes word these differently.
+pub(crate) enum Lookup {
+    /// The manager refused (unknown model, load failure): the response it built.
+    Rejected(Box<Response>),
+    /// No model by that name is registered.
+    NotLoaded,
+    /// A model by that name exists but has no embedding head (a chat model).
+    NotEmbedding,
+}
+
 /// The encoder for `name` and the lease that pins it. With a manager, `scope_to_model` loads the model on
 /// demand (evicting idle ones) and leases it so it cannot be evicted mid-request; without one the registry is
-/// read directly. A name that is unknown, or a chat model, is a 400 naming which.
-async fn find_embedder(
+/// read directly.
+pub(crate) async fn lookup(
     state: &AppState,
     name: &str,
-) -> Result<(Arc<LoadedEmbedder>, Option<Lease>), Box<Response>> {
+) -> Result<(Arc<LoadedEmbedder>, Option<Lease>), Lookup> {
     let (lookup, lease) = if state.manager.is_some() {
         match scope_to_model(state, name).await {
             Ok(s) => (s.state, s.lease),
-            Err(rejection) => return Err(rejection),
+            Err(rejection) => return Err(Lookup::Rejected(rejection)),
         }
     } else {
         (state.clone(), None)
     };
-    let entry = lookup.models.get(name).ok_or_else(|| {
-        Box::new(error(
+    let entry = lookup.models.get(name).ok_or(Lookup::NotLoaded)?;
+    let loaded = entry.embedding.ok_or(Lookup::NotEmbedding)?;
+    Ok((loaded, lease))
+}
+
+/// [`lookup`] with the OpenAI route's wording: a name that is unknown, or a chat model, is a 400 naming which.
+async fn find_embedder(
+    state: &AppState,
+    name: &str,
+) -> Result<(Arc<LoadedEmbedder>, Option<Lease>), Box<Response>> {
+    lookup(state, name).await.map_err(|e| match e {
+        Lookup::Rejected(response) => response,
+        Lookup::NotLoaded => Box::new(error(
             StatusCode::BAD_REQUEST,
             format!("model '{name}' is not loaded"),
             "model",
-        ))
-    })?;
-    let loaded = entry.embedding.ok_or_else(|| {
-        Box::new(error(
+        )),
+        Lookup::NotEmbedding => Box::new(error(
             StatusCode::BAD_REQUEST,
             format!("model '{name}' is not an embedding model"),
             "model",
-        ))
-    })?;
-    Ok((loaded, lease))
+        )),
+    })
 }
 
 pub async fn create_embeddings(
