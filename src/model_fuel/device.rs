@@ -247,7 +247,7 @@ pub fn enumerate() -> Vec<DeviceInfo> {
 
 /// How many CUDA devices (each a NEW CUDA context in Fuel) this process has opened. Counted at the two places that call
 /// `CudaDevice::new`: the model-load device selection and the embedder. `0` on a build without `fuel-cuda`, and on a CPU
-/// run. It exists to MEASURE the "distinct contexts" the baracuda cuBLAS pool keys on (ROADMAP, context-cliff row);
+/// run. It exists to MEASURE the "distinct contexts" the baracuda cuBLAS pool keys on (ROADMAP B18);
 /// nothing reads it in serving.
 static CUDA_DEVICES_OPENED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
@@ -550,7 +550,7 @@ mod tests {
         assert_eq!(y.realize_f32(), vec![2.0, 3.0]);
     }
 
-    /// The counter the context-cliff harness reads: each noted open adds one (other tests in this process may also select
+    /// The counter the context-count harness reads: each noted open adds one (other tests in this process may also select
     /// a device, so it asserts "at least").
     #[test]
     fn the_cuda_device_counter_counts_a_noted_open() {

@@ -1,27 +1,26 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! ROADMAP context-cliff row: does repeatedly loading and unloading one model on CUDA make decoding slower?
+//! ROADMAP B18: how does decode latency change as one model is loaded and unloaded repeatedly on CUDA?
 //!
-//! Hypothesis (Fuel, UNTESTED): baracuda's cuBLAS handle pool has 8 slots keyed by CUDA context; after 8 DISTINCT contexts
-//! every further context takes a transient create/destroy path. Every `fuel_cuda_backend::CudaDevice::new` is a new
-//! context, and Lightbulb opens TWO per chat-model load (the loader's device and the serving driver's), plus the
-//! startup probes. So the contexts-ever-opened count passes 8 after a few load/unload cycles of ONE model.
+//! Every `fuel_cuda_backend::CudaDevice::new` makes a new CUDA context, and Lightbulb opens two per chat-model load (the
+//! loader's device and the serving driver's). baracuda's cuBLAS handle pool is keyed by context and holds a fixed number
+//! of slots, so the number of contexts a process has used may matter for latency. This harness loads the model, serves the
+//! SAME greedy prompt a few times, drops the runner (the unload), and repeats for `LB_CYCLES` cycles. Per cycle it prints
+//! the contexts opened so far (`device::cuda_devices_opened`, Lightbulb's own counter) and the median TTFT and decode
+//! tok/s of the repeats, plus a read-only `nvidia-smi` line (SM clock, temperature, power). What the numbers show is read
+//! from the output; the harness asserts nothing about them.
 //!
-//! This harness loads the model, serves the SAME greedy prompt a few times, drops the runner (the unload), and repeats for
-//! `LB_CYCLES` cycles. Per cycle it prints the contexts opened so far (`device::cuda_devices_opened`, Lightbulb's own
-//! counter) and the median TTFT and decode tok/s of the repeats. The NUMBER is how those two move with the context
-//! count; if they do not move, the cliff is a hypothesis that died, and the output must be read that way.
+//! `LB_SAME_ENGINE=1` is the control: ONE load, then the same timed batches on the same engine with no reload.
 //!
-//! NOT measured by this harness: baracuda's own pool occupancy (it prints "not exposed" until baracuda offers a read-only
-//! call. The unload is dropping the runner's sender and JOINING the engine thread (`ModelRunner::start_with_handle`), so a
-//! cycle only begins after the previous engine thread has exited; `LB_UNLOAD_WAIT_S` (default 0) adds a settle wait after
-//! the join. What the join proves is that the thread is gone, not that the driver has returned the context's memory.
+//! The unload is dropping the runner's sender and JOINING the engine thread (`ModelRunner::start_with_handle`), so a cycle
+//! only begins after the previous engine thread has exited; `LB_UNLOAD_WAIT_S` (default 0) adds a settle wait. baracuda's
+//! own pool occupancy is not exposed, so it is not printed.
 //!
 //! GPU use goes through the machine-wide lock; compile OUTSIDE it, run under it, and keep the run bounded:
 //!
 //! ```text
-//! cargo build --release --example context_cliff_bench --features fuel-cuda
+//! cargo build --release --example context_count_bench --features fuel-cuda
 //! LB_GGUF=C:/Models/gguf-corpus/quants/SmolLM2-135M-Instruct-Q8_0.gguf LIGHTBULB_DEVICE=cuda:0 \
-//!   pwsh C:/Projects/tools/gpu-run/gpu-run.ps1 -Project lightbulb -- <path>/context_cliff_bench.exe
+//!   pwsh C:/Projects/tools/gpu-run/gpu-run.ps1 -Project lightbulb -- <path>/context_count_bench.exe
 //! ```
 //!
 //! Knobs (env): `LB_GGUF` (required), `LB_CYCLES` (6), `LB_REPEATS` (3 timed requests per cycle), `LB_MAX_NEW` (48),
@@ -92,7 +91,7 @@ fn one_request(tx: &Sender, text: &str, max_new: usize) -> (Timed, String) {
     let (stx, mut rx) = mpsc::unbounded_channel();
     let at = Instant::now();
     tx.send(InferenceJob {
-        id: "cliff".into(),
+        id: "ctx-count".into(),
         prompt: text.to_string(),
         max_new_tokens: max_new,
         temperature: 0.0,
