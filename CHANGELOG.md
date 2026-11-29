@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.29.5 — gguf: the parser reads GGUF v1 headers (u32 widths)
+
+`parse_gguf` now accepts GGUF v1 (counts, string lengths, array lengths and tensor dimensions are `u32`; tensor offsets stay `u64`), so `tinyllamas-stories-260k-f32.gguf` (48 tensors, 18 KV pairs, 512-token vocabulary; the last tensor ends exactly at the end of the file) has readable metadata, tokenizer and tensor directory. Fuel's reader still refuses v1, so its tensors cannot be loaded: the file stays unservable. Test first: the synthetic v1 header test returned "Unsupported GGUF version: 1" before the change. The version-gate tests now refuse version 4; `gguf_dtype_census` reports a v1 refusal by the live reader as its own row instead of a dtype refusal. Corpus (34 files): sweep 28 rebuilt / 6 refused (was 27 / 7); dtype census 14 accepted, 1 version-refused, 0 dtype-refused.
+
 ## 0.29.4 — tls: ACME HTTP-01 challenge responder is answered before the HTTPS redirect and authentication (slice 1, no issuance yet)
 
 Adds `tls::with_acme_challenge`, which mounts the existing `AcmeChallengeHandler` as the outermost layer, and wires it into `serve` only when TLS is enabled with an ACME certificate source. A CA validates over plain HTTP, so `/.well-known/acme-challenge/{token}` must not be redirected to HTTPS or require an API key. Tests (red first: 308 where 200/404 were expected): a known token is 200 with its key authorisation over plain HTTP, an unknown token is 404, any other path (including another `.well-known` path) is still redirected. No issuance flow adds tokens yet, so every token is 404 today; nothing was run against any CA. The `serve` wiring is not covered by a test.
