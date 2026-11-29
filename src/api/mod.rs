@@ -37,6 +37,7 @@ pub mod fuel_loader;
 pub mod lightbulb;
 pub mod manager;
 pub mod model_select;
+pub mod ollama;
 pub mod openai;
 pub mod persistant_migrate;
 pub mod registry;
