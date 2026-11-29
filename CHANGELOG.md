@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.29.6 — admin: GET cache/policy reports the prefix-cache policy this process runs
+
+Adds a read-only admin route `GET /v1/lightbulb/admin/cache/policy` (same admin check as the other admin routes: no key is 401, a user key 403): `prefix_sharing`, `prefix_retention_blocks`, `prefix_retention_effective` (a budget AND prefix sharing on, the engine's own rule), `kv_block_tokens` and `retention_max_depth_blocks`. `KV_BLOCK_SIZE` and `RETENTION_MAX_DEPTH` become `pub(crate)` (the route is in a different module of the same crate) so it reads the engine's values instead of copies. No general config route: the configuration holds connection settings. Authorisation is covered by tests that attach the key info directly, not by a test through the real authentication layer. Tests (a 501 stub first, then the handler): admin-only with non-default values, the effective rule with both controls (budget with sharing off, sharing with a zero budget), and the unauthenticated refusal. Also restores the doc comment of the system_metrics test, which an earlier insertion had split.
+
 ## 0.29.5 — gguf: the parser reads GGUF v1 headers (u32 widths)
 
 `parse_gguf` now accepts GGUF v1 (counts, string lengths, array lengths and tensor dimensions are `u32`; tensor offsets stay `u64`), so `tinyllamas-stories-260k-f32.gguf` (48 tensors, 18 KV pairs, 512-token vocabulary; the last tensor ends exactly at the end of the file) has readable metadata, tokenizer and tensor directory. Fuel's reader still refuses v1, so its tensors cannot be loaded: the file stays unservable. Test first: the synthetic v1 header test returned "Unsupported GGUF version: 1" before the change. The version-gate tests now refuse version 4; `gguf_dtype_census` reports a v1 refusal by the live reader as its own row instead of a dtype refusal. Corpus (34 files): sweep 28 rebuilt / 6 refused (was 27 / 7); dtype census 14 accepted, 1 version-refused, 0 dtype-refused.
