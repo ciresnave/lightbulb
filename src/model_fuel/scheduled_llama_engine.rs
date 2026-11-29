@@ -142,7 +142,7 @@ struct RetainedEntry {
 
 /// Deepest chain registered per prompt (in blocks). Every depth up to here is registered, so the index stays
 /// prefix-closed; a longer prompt shares its first `RETENTION_MAX_DEPTH` blocks.
-pub const RETENTION_MAX_DEPTH: usize = 256;
+pub(crate) const RETENTION_MAX_DEPTH: usize = 256;
 
 struct ServingDriver<'m> {
     inner: ServingDriverInner<'m>,
@@ -727,7 +727,7 @@ impl<'m> SchedulerDriver for ServingDriver<'m> {
 /// division wastes little, small enough that a short prompt does not reserve
 /// a whole extra block it will never use. Matches the block size fuel's own
 /// `multi_session.rs` test fixtures use.
-pub const KV_BLOCK_SIZE: usize = 16;
+pub(crate) const KV_BLOCK_SIZE: usize = 16;
 
 /// The server-wide (not per-request) pieces of the batched path, bundled so
 /// every function between [`run_fuel_engine`] and [`run_batched`] takes one
