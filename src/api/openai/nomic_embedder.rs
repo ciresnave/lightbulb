@@ -24,8 +24,10 @@ use crate::api::embedding_models::EmbeddingDevice;
 /// an error here (never a CPU fallback).
 #[cfg(feature = "fuel-cuda")]
 pub fn open_cuda(index: u32) -> Result<fuel_cuda_backend::CudaDevice, String> {
-    fuel_cuda_backend::CudaDevice::new(index as usize)
-        .map_err(|e| format!("CUDA device {index} could not be opened: {e:?}"))
+    let device = fuel_cuda_backend::CudaDevice::new(index as usize)
+        .map_err(|e| format!("CUDA device {index} could not be opened: {e:?}"))?;
+    crate::model_fuel::device::note_cuda_device_opened();
+    Ok(device)
 }
 
 #[cfg(not(feature = "fuel-cuda"))]

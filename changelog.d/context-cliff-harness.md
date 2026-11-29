@@ -1,0 +1,3 @@
+kind: bench: context-cliff harness and a CUDA-contexts-opened counter (not run on a GPU)
+---
+Adds `model_fuel::device::cuda_devices_opened()`, a counter of CUDA devices (each a new CUDA context in Fuel) opened at the two places that call `CudaDevice::new`, and `examples/context_cliff_bench.rs`, which loads, serves the same greedy prompt on, and unloads (join) one model N times, printing contexts opened and median TTFT and decode tok/s per cycle. ROADMAP B18 records the hypothesis (untested), what was read (2 contexts per chat-model load, 0 per request, serving does not call capture) and that the harness has NOT been run on a GPU: no performance claim. Counter test: one. Nothing in serving reads the counter.
