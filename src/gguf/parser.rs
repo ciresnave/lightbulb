@@ -17,40 +17,36 @@ const GGUF_MAGIC: u32 = 0x46554747;
 
 /// The GGUF container versions this parser reads. A SET, not an equality.
 ///
-/// # Why v2 is in and v1 is out — they are refused for different reasons
+/// **v2 and v3 share one layout**: counts, string lengths and array lengths are `u64`, tensor dimensions `u64`. v3 adds
+/// big-endian support and changes nothing this code reads.
 ///
-/// **v2 and v3 share the field widths this parser already implements**: counts
-/// and string lengths are `u64` in both. v3 adds big-endian support and changes
-/// nothing this code reads. So v2 needed no new parsing at all — it was excluded
-/// only because the check was written `version != 3`, an equality where a set
-/// was meant, and a loud specific refusal reads as a considered scope decision.
+/// **v1 differs in widths only**: counts, string lengths, array lengths and tensor dimensions are `u32`; the tensor
+/// offset is still `u64`, and the metadata value types are the same. Checked on the one v1 file in the local corpus,
+/// `tinyllamas-stories-260k-f32.gguf` (48 tensors, 18 KV pairs, a 512-token vocabulary): the last tensor ends exactly
+/// at the end of the file. The reader switches widths at each read site on `version >= 2` ([`Wide`]).
 ///
-/// **v1 is genuinely different**: its counts and string lengths are `u32`.
-/// Measured 2026-09-05 by re-reading the local v1 file with `u64` widths — the
-/// KV count comes out as `7308890738324930580`, and a v3-assuming parser dies
-/// allocating against it.
-///
-/// # ⚠️ Refusing v1 is NOT a claim that the file is bad
-///
-/// `tinyllamas-stories-260k-f32.gguf` is a perfectly good GGUF: 48 tensors, 18
-/// KV pairs, a 512-token vocabulary, `bos_token_id=1`, `eos_token_id=2`. It was
-/// called "unreadable" by three separate lanes in one exchange, and it is only
-/// unreadable *by builds that assume u64*. The distinction matters because
-/// "1 file has no vocabulary" made the corpus census read 18 when it is 19.
-///
-/// # What supporting v1 would actually cost, and who asked
-///
-/// **Not a change to this constant.** Every count and every string length would
-/// need width-switching at each read site, so the parser gains a second parse
-/// path rather than one more accepted value. **Nobody has asked** — the only v1
-/// file in the local corpus is a 260k-parameter toy, and mlmf refuses v1
-/// deliberately for the same reason, so widening here would make two independent
-/// readers agree by moving one of them rather than by finding anything.
-///
-/// Recorded because a bare constant cannot carry any of this, and a correct
-/// constant with no reasoning beside it is indistinguishable from an
-/// unconsidered one — which is precisely how `version != 3` survived.
-const SUPPORTED_VERSIONS: &[u32] = &[2, 3];
+/// Reading a v1 header gives metadata and the tensor directory (so the tokenizer and counts are available). It does NOT
+/// make the file servable: Fuel's loader does not read v1, so the tensors cannot be loaded.
+const SUPPORTED_VERSIONS: &[u32] = &[1, 2, 3];
+
+/// Whether a file's counts, lengths and dimensions are `u64` (v2, v3) rather than `u32` (v1).
+#[derive(Clone, Copy)]
+struct Wide(bool);
+
+impl Wide {
+    fn of(version: u32) -> Self {
+        Wide(version >= 2)
+    }
+}
+
+/// A count, string length, array length or dimension at this file's width.
+fn read_len(data: &[u8], offset: &mut usize, wide: Wide) -> Result<u64> {
+    if wide.0 {
+        read_u64(data, offset)
+    } else {
+        read_u32(data, offset).map(u64::from)
+    }
+}
 
 /// Default alignment (used if general.alignment not specified)
 const DEFAULT_ALIGNMENT: u64 = 32;
@@ -189,21 +185,21 @@ pub fn parse_gguf(data: &[u8]) -> Result<GGUFHeader> {
         // accepted set sends a reader to the wrong question.
         bail!(
             "Unsupported GGUF version: {version} (this parser reads {SUPPORTED_VERSIONS:?}). \
-             v1 uses u32 counts and string lengths where v2/v3 use u64, so it needs a second \
-             parse path rather than one more accepted value; see SUPPORTED_VERSIONS. This is \
-             a limit of this reader, not a statement that the file is malformed."
+             This is a limit of this reader, not a statement that the file is malformed; see \
+             SUPPORTED_VERSIONS."
         );
     }
 
-    let tensor_count = read_u64(data, &mut offset)?;
-    let metadata_kv_count = read_u64(data, &mut offset)?;
+    let wide = Wide::of(version);
+    let tensor_count = read_len(data, &mut offset, wide)?;
+    let metadata_kv_count = read_len(data, &mut offset, wide)?;
 
     // Parse metadata
     let mut metadata = HashMap::new();
     for _ in 0..metadata_kv_count {
-        let key = read_string(data, &mut offset)?;
+        let key = read_string(data, &mut offset, wide)?;
         let value_type = MetadataValueType::from_u32(read_u32(data, &mut offset)?)?;
-        let value = read_metadata_value(data, &mut offset, value_type)?;
+        let value = read_metadata_value(data, &mut offset, value_type, wide)?;
         metadata.insert(key, value);
     }
 
@@ -219,12 +215,12 @@ pub fn parse_gguf(data: &[u8]) -> Result<GGUFHeader> {
     // Parse tensor infos
     let mut tensor_infos = Vec::with_capacity(tensor_count as usize);
     for _ in 0..tensor_count {
-        let name = read_string(data, &mut offset)?;
+        let name = read_string(data, &mut offset, wide)?;
         let n_dimensions = read_u32(data, &mut offset)?;
 
         let mut dimensions = Vec::with_capacity(n_dimensions as usize);
         for _ in 0..n_dimensions {
-            dimensions.push(read_u64(data, &mut offset)?);
+            dimensions.push(read_len(data, &mut offset, wide)?);
         }
 
         let tensor_type = read_u32(data, &mut offset)?;
@@ -301,9 +297,9 @@ fn read_f64(data: &[u8], offset: &mut usize) -> Result<f64> {
     ]))
 }
 
-/// Read string (uint64 length + UTF-8 bytes)
-fn read_string(data: &[u8], offset: &mut usize) -> Result<String> {
-    let len = read_u64(data, offset)? as usize;
+/// Read string (length at the file's width + UTF-8 bytes)
+fn read_string(data: &[u8], offset: &mut usize, wide: Wide) -> Result<String> {
+    let len = read_len(data, offset, wide)? as usize;
     if *offset + len > data.len() {
         bail!("Unexpected EOF reading string at offset {}", *offset);
     }
@@ -317,6 +313,7 @@ fn read_metadata_value(
     data: &[u8],
     offset: &mut usize,
     value_type: MetadataValueType,
+    wide: Wide,
 ) -> Result<MetadataValue> {
     match value_type {
         MetadataValueType::UInt8 => {
@@ -366,13 +363,13 @@ fn read_metadata_value(
             }
             Ok(MetadataValue::Bool(value == 1))
         }
-        MetadataValueType::String => Ok(MetadataValue::String(read_string(data, offset)?)),
+        MetadataValueType::String => Ok(MetadataValue::String(read_string(data, offset, wide)?)),
         MetadataValueType::Array => {
             let element_type = MetadataValueType::from_u32(read_u32(data, offset)?)?;
-            let len = read_u64(data, offset)? as usize;
+            let len = read_len(data, offset, wide)? as usize;
             let mut array = Vec::with_capacity(len);
             for _ in 0..len {
-                array.push(read_metadata_value(data, offset, element_type)?);
+                array.push(read_metadata_value(data, offset, element_type, wide)?);
             }
             Ok(MetadataValue::Array(array))
         }
@@ -421,7 +418,10 @@ mod tests {
         data.extend_from_slice(b"hello");
 
         let mut offset = 0;
-        assert_eq!(read_string(&data, &mut offset).unwrap(), "hello");
+        assert_eq!(
+            read_string(&data, &mut offset, Wide(true)).unwrap(),
+            "hello"
+        );
         assert_eq!(offset, 8 + 5);
     }
 }
@@ -436,8 +436,13 @@ mod version_gate_tests {
         b.extend_from_slice(&version.to_le_bytes());
         // Zero tensors and zero KV pairs: enough for an ACCEPTED version to get
         // past the gate, so the test discriminates the gate from a parse failure.
-        b.extend_from_slice(&0u64.to_le_bytes());
-        b.extend_from_slice(&0u64.to_le_bytes());
+        if version >= 2 {
+            b.extend_from_slice(&0u64.to_le_bytes());
+            b.extend_from_slice(&0u64.to_le_bytes());
+        } else {
+            b.extend_from_slice(&0u32.to_le_bytes());
+            b.extend_from_slice(&0u32.to_le_bytes());
+        }
         b
     }
 
@@ -449,11 +454,11 @@ mod version_gate_tests {
     /// reader to the wrong question: they go looking for a corrupt file.
     #[test]
     fn a_refused_version_is_told_what_is_accepted() {
-        let err = parse_gguf(&header_declaring(1))
-            .expect_err("v1 must be refused")
+        let err = parse_gguf(&header_declaring(4))
+            .expect_err("a version this parser does not know must be refused")
             .to_string();
         assert!(
-            err.contains('1'),
+            err.contains('4'),
             "the error must name the version it saw: {err}"
         );
         for v in SUPPORTED_VERSIONS {
@@ -484,5 +489,74 @@ mod version_gate_tests {
                 parsed.err()
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod v1_tests {
+    use super::{MetadataValue, parse_gguf};
+
+    /// A GGUF v1 file: counts, string lengths, array lengths and tensor dimensions are `u32` (the tensor offset stays
+    /// `u64`). Layout verified on the corpus file `tinyllamas-stories-260k-f32.gguf` (its last tensor ends exactly at the
+    /// end of the file): one string KV, one string-array KV, one `u32` KV, two tensors.
+    fn v1_file() -> Vec<u8> {
+        let s = |b: &mut Vec<u8>, t: &str| {
+            b.extend_from_slice(&(t.len() as u32).to_le_bytes());
+            b.extend_from_slice(t.as_bytes());
+        };
+        let mut b = Vec::new();
+        b.extend_from_slice(b"GGUF");
+        b.extend_from_slice(&1u32.to_le_bytes());
+        b.extend_from_slice(&2u32.to_le_bytes()); // tensors
+        b.extend_from_slice(&3u32.to_le_bytes()); // kv pairs
+        s(&mut b, "general.architecture");
+        b.extend_from_slice(&8u32.to_le_bytes()); // string
+        s(&mut b, "llama");
+        s(&mut b, "tokenizer.ggml.tokens");
+        b.extend_from_slice(&9u32.to_le_bytes()); // array
+        b.extend_from_slice(&8u32.to_le_bytes()); // of strings
+        b.extend_from_slice(&2u32.to_le_bytes()); // length (u32 in v1)
+        s(&mut b, "<s>");
+        s(&mut b, "hi");
+        s(&mut b, "llama.block_count");
+        b.extend_from_slice(&4u32.to_le_bytes()); // u32
+        b.extend_from_slice(&5u32.to_le_bytes());
+        for (name, dims, off) in [
+            ("a.weight", vec![64u32, 8], 0u64),
+            ("b.weight", vec![8u32], 2048),
+        ] {
+            s(&mut b, name);
+            b.extend_from_slice(&(dims.len() as u32).to_le_bytes());
+            for d in &dims {
+                b.extend_from_slice(&d.to_le_bytes()); // dims are u32 in v1
+            }
+            b.extend_from_slice(&0u32.to_le_bytes()); // F32
+            b.extend_from_slice(&off.to_le_bytes()); // offset is u64
+        }
+        b
+    }
+
+    #[test]
+    fn a_v1_header_reads_counts_strings_arrays_and_tensor_infos_at_u32_widths() {
+        let h = parse_gguf(&v1_file()).expect("a v1 file must parse");
+        assert_eq!(h.version, 1);
+        assert_eq!(h.tensor_count, 2);
+        assert!(matches!(
+            h.metadata.get("general.architecture"),
+            Some(MetadataValue::String(a)) if a == "llama"
+        ));
+        assert!(matches!(
+            h.metadata.get("tokenizer.ggml.tokens"),
+            Some(MetadataValue::Array(v)) if v.len() == 2
+        ));
+        assert!(matches!(
+            h.metadata.get("llama.block_count"),
+            Some(MetadataValue::UInt32(5))
+        ));
+        assert_eq!(h.tensor_infos[0].name, "a.weight");
+        assert_eq!(h.tensor_infos[0].dimensions, vec![64, 8]);
+        assert_eq!(h.tensor_infos[1].dimensions, vec![8]);
+        assert_eq!(h.tensor_infos[1].offset, 2048);
+        assert_eq!(h.tensor_data_offset % h.alignment, 0);
     }
 }

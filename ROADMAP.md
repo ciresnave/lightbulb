@@ -488,7 +488,7 @@ block without touching these, because these were still true that morning.
 
 **Re-measured 2026-11-28 at `71f4ad7` (corpus `C:/Models/gguf-corpus`, 34 files in
 `gguf_corpus_sweep`, 14 weight-bearing + 4 synthetic in `gguf_dtype_census`): ONE file
-cannot be opened, not four.** `tinyllamas-stories-260k-f32.gguf` is GGUF v1 (u32 counts and
+cannot be opened, not four.** (Update 2026-11-29, branch `gguf-v1-header`: our own parser now reads GGUF v1 headers, so that file's metadata, tokenizer (512 tokens) and tensor directory are readable and the sweep reads 28 of 34 files; Fuel's reader still refuses v1 ("GGUF v1 files ... are not supported"), so its tensors cannot be loaded and it stays unservable. `gguf_dtype_census` reports it as its own row, "live reader refuses the version".) `tinyllamas-stories-260k-f32.gguf` is GGUF v1 (u32 counts and
 string lengths; the reader answers `Unsupported GGUF version: 1`; header read: magic `GGUF`,
 version 1, 48 tensors, 18 key-values), a second parse path rather than one more accepted
 version. The three SmolLM2 files (`IQ3_XS`, `IQ4_XS`, `Q2_K`) now open: Fuel accepts the IQ
