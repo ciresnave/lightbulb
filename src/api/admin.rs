@@ -68,6 +68,7 @@ pub fn routes() -> Router<AppState> {
         .route("/v1/lightbulb/admin/scheduler/stats", get(scheduler_stats))
         .route("/v1/lightbulb/admin/metrics", get(system_metrics))
         .route("/v1/lightbulb/admin/system/info", get(system_info))
+        .route("/v1/lightbulb/admin/cache/policy", get(cache_policy))
         .route("/v1/lightbulb/admin/api-keys", post(create_api_key))
         .route("/v1/lightbulb/admin/api-keys/{id}", delete(revoke_api_key))
         .route(
@@ -419,6 +420,35 @@ pub struct SystemInfoResponse {
     pub serving_device: Option<String>,
     /// `LIGHTBULB_PREFIX_RETENTION_BLOCKS` as configured (0 = retention off). Retention also needs prefix sharing on.
     pub prefix_retention_blocks: usize,
+}
+
+/// The prefix-cache policy this process runs, read-only (the same admin check as every route here).
+#[derive(Debug, Clone, Serialize)]
+pub struct CachePolicyResponse {
+    /// `LIGHTBULB_PREFIX_SHARING`: a request may splice a live donor's KV blocks for a shared prompt prefix.
+    pub prefix_sharing: bool,
+    /// `LIGHTBULB_PREFIX_RETENTION_BLOCKS` as configured (0 = off).
+    pub prefix_retention_blocks: usize,
+    /// Whether finished prompts' prefixes are actually kept: a budget AND prefix sharing on (the engine sets the budget
+    /// to 0 when sharing is off).
+    pub prefix_retention_effective: bool,
+    /// Tokens per KV block (the unit of sharing and of the retention budget).
+    pub kv_block_tokens: usize,
+    /// The deepest chain, in blocks, retained per prompt.
+    pub retention_max_depth_blocks: usize,
+}
+
+async fn cache_policy(State(state): State<AppState>) -> impl IntoResponse {
+    let config = &state.config;
+    let response = CachePolicyResponse {
+        prefix_sharing: config.model_prefix_sharing,
+        prefix_retention_blocks: config.model_prefix_retention_blocks,
+        prefix_retention_effective: config.model_prefix_sharing
+            && config.model_prefix_retention_blocks > 0,
+        kv_block_tokens: crate::model_fuel::scheduled_llama_engine::KV_BLOCK_SIZE,
+        retention_max_depth_blocks: crate::model_fuel::scheduled_llama_engine::RETENTION_MAX_DEPTH,
+    };
+    (StatusCode::OK, Json(response))
 }
 
 async fn system_info(State(state): State<AppState>) -> impl IntoResponse {
@@ -1396,9 +1426,6 @@ mod tests {
         );
     }
 
-    /// `system_metrics` must report the machine's real total memory (a
-    /// hardcoded-zero stub would read 0 here), and `cpu_usage_percent` must
-    /// be a real, finite reading rather than a fixed sentinel. `gpu_metrics`
     /// `system/info` is read-only and admin-only: a user-role key is refused, an admin key reads the crate version and the
     /// configured retention budget (set to a non-default value so a hardcoded 0 cannot pass).
     #[tokio::test]
@@ -1442,6 +1469,71 @@ mod tests {
         );
     }
 
+    async fn policy_body(
+        role: &str,
+        sharing: bool,
+        retention: usize,
+    ) -> (StatusCode, serde_json::Value) {
+        let mut st = state();
+        st.config.model_prefix_sharing = sharing;
+        st.config.model_prefix_retention_blocks = retention;
+        let req = Request::builder()
+            .method("GET")
+            .uri("/v1/lightbulb/admin/cache/policy")
+            .extension(key_info(role))
+            .body(Body::empty())
+            .unwrap();
+        let response = routes().with_state(st).oneshot(req).await.unwrap();
+        let status = response.status();
+        let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        (status, serde_json::from_slice(&bytes).unwrap_or_default())
+    }
+
+    /// `cache/policy` is read-only and admin-only, and reports what the engine will actually do: retention is effective
+    /// only when prefix sharing is also on (the engine sets the budget to 0 otherwise). Non-default values everywhere,
+    /// so a hardcoded answer cannot pass.
+    #[tokio::test]
+    async fn cache_policy_is_admin_only_and_reports_the_effective_policy() {
+        assert_eq!(policy_body("user", true, 7).await.0, StatusCode::FORBIDDEN);
+
+        let (status, on) = policy_body("admin", true, 7).await;
+        assert_eq!(status, StatusCode::OK, "{on:?}");
+        assert_eq!(on["prefix_sharing"], true, "{on:?}");
+        assert_eq!(on["prefix_retention_blocks"], 7, "{on:?}");
+        assert_eq!(on["prefix_retention_effective"], true, "{on:?}");
+        assert_eq!(
+            on["kv_block_tokens"],
+            crate::model_fuel::scheduled_llama_engine::KV_BLOCK_SIZE,
+            "{on:?}"
+        );
+        assert_eq!(
+            on["retention_max_depth_blocks"],
+            crate::model_fuel::scheduled_llama_engine::RETENTION_MAX_DEPTH,
+            "{on:?}"
+        );
+
+        // Control: a budget with sharing OFF is configured but not effective.
+        let (_, off) = policy_body("admin", false, 7).await;
+        assert_eq!(off["prefix_retention_blocks"], 7, "{off:?}");
+        assert_eq!(off["prefix_retention_effective"], false, "{off:?}");
+        // And sharing on with a zero budget: retention off.
+        let (_, zero) = policy_body("admin", true, 0).await;
+        assert_eq!(zero["prefix_retention_effective"], false, "{zero:?}");
+    }
+
+    #[tokio::test]
+    async fn cache_policy_refuses_a_request_with_no_authenticated_key() {
+        let req = Request::builder()
+            .method("GET")
+            .uri("/v1/lightbulb/admin/cache/policy")
+            .body(Body::empty())
+            .unwrap();
+        let response = routes().with_state(state()).oneshot(req).await.unwrap();
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    }
+
     /// With no authenticated key at all (the layer in front never attached an `ApiKeyInfo`), `system/info` is 401, not served.
     #[tokio::test]
     async fn system_info_refuses_a_request_with_no_authenticated_key() {
@@ -1454,6 +1546,9 @@ mod tests {
         assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
     }
 
+    /// `system_metrics` must report the machine's real total memory (a
+    /// hardcoded-zero stub would read 0 here), and `cpu_usage_percent` must
+    /// be a real, finite reading rather than a fixed sentinel. `gpu_metrics`
     /// must stay an honest empty `Vec`, not a mocked entry, since no GPU
     /// telemetry source is wired.
     #[tokio::test]
