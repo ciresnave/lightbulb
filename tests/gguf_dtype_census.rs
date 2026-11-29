@@ -143,6 +143,10 @@ enum Row {
     VocabOnly,
     Accepted(String),
     Refused(String, Vec<u32>),
+    /// Our parser typed every tensor (all dtypes in the table) and the LIVE reader refused the file for a reason that is
+    /// not a dtype: it does not read GGUF v1. A fact about the live reader's version support, kept apart from `Refused`
+    /// so the dtype claim stays about dtypes.
+    LiveReaderRefusesVersion(String),
 }
 
 /// Read one file, print its histogram, and say which row it is.
@@ -185,25 +189,32 @@ fn row_for(path: &PathBuf) -> Row {
             );
             Row::Accepted(name)
         }
-        Some(msg) => {
-            assert!(
-                !unsupported.is_empty(),
-                "{name} was REFUSED while every dtype it carries is in the live reader's table -- the refusal is about something else: {msg}"
-            );
-            // ⚠️ THE CLAIM THIS FILE EXISTS FOR. The number candle prints is a
-            // DTYPE, so it must appear in the unsupported set. Under the
-            // "tensor index" misreading there is no reason it would.
-            let reported: Vec<u32> = msg
-                .split_whitespace()
-                .filter_map(|w| w.trim_end_matches('.').parse::<u32>().ok())
-                .collect();
-            assert!(
-                reported.iter().any(|r| unsupported.contains(r)),
-                "the live reader's refusal for {name} names no dtype from its unsupported set {unsupported:?}; numbers seen in the message were {reported:?}. Either the message changed or the number is not a dtype after all: {msg}"
-            );
-            Row::Refused(name, unsupported)
-        }
+        Some(msg) => refusal_row(name, unsupported, &msg),
     }
+}
+
+/// The live reader refused `name` with `msg`. A refusal for being GGUF v1 is its own row (our parser, which reads v1, typed
+/// every tensor); any other refusal must be about a dtype we do not list, and must name one.
+fn refusal_row(name: String, unsupported: Vec<u32>, msg: &str) -> Row {
+    if unsupported.is_empty() && msg.contains("GGUF v1 files") {
+        return Row::LiveReaderRefusesVersion(name);
+    }
+    assert!(
+        !unsupported.is_empty(),
+        "{name} was REFUSED while every dtype it carries is in the live reader's table -- the refusal is about something else: {msg}"
+    );
+    // ⚠️ THE CLAIM THIS FILE EXISTS FOR. The number candle prints is a
+    // DTYPE, so it must appear in the unsupported set. Under the
+    // "tensor index" misreading there is no reason it would.
+    let reported: Vec<u32> = msg
+        .split_whitespace()
+        .filter_map(|w| w.trim_end_matches('.').parse::<u32>().ok())
+        .collect();
+    assert!(
+        reported.iter().any(|r| unsupported.contains(r)),
+        "the live reader's refusal for {name} names no dtype from its unsupported set {unsupported:?}; numbers seen in the message were {reported:?}. Either the message changed or the number is not a dtype after all: {msg}"
+    );
+    Row::Refused(name, unsupported)
 }
 
 #[derive(Default)]
@@ -211,6 +222,7 @@ struct Census {
     accepted: Vec<String>,
     refused: Vec<(String, Vec<u32>)>,
     no_histogram: Vec<String>,
+    version_refused: Vec<String>,
     vocab_only: usize,
     unreadable_file: usize,
 }
@@ -225,6 +237,7 @@ impl Census {
                 Row::VocabOnly => c.vocab_only += 1,
                 Row::Accepted(n) => c.accepted.push(n),
                 Row::Refused(n, u) => c.refused.push((n, u)),
+                Row::LiveReaderRefusesVersion(n) => c.version_refused.push(n),
             }
         }
         c
@@ -234,6 +247,7 @@ impl Census {
         self.accepted.len()
             + self.refused.len()
             + self.no_histogram.len()
+            + self.version_refused.len()
             + self.vocab_only
             + self.unreadable_file
     }
@@ -248,6 +262,11 @@ impl Census {
             "  no histogram:       {}  {:?}",
             self.no_histogram.len(),
             self.no_histogram
+        );
+        println!(
+            "  live reader refuses the VERSION (GGUF v1; our parser typed every tensor): {}  {:?}",
+            self.version_refused.len(),
+            self.version_refused
         );
         println!("  refused:            {}", self.refused.len());
         for (n, u) in &self.refused {

@@ -41,9 +41,10 @@ pub struct Content {
     /// Our own parser's header, ABSENT when our parser refuses the file.
     ///
     /// ⚠️ SYMMETRIC TO `candle_content`, AND FOR THE SAME REASON POINTED THE
-    /// OTHER WAY. `parser::parse_gguf` reads GGUF v2/v3 only: v1 stores counts
-    /// and string lengths as `u32` where v2/v3 use `u64`, so it is a different
-    /// layout rather than one more accepted version number.
+    /// OTHER WAY. `parser::parse_gguf` reads GGUF v1, v2 and v3 (v1 stores counts
+    /// and string lengths as `u32` where v2/v3 use `u64`; the parser switches
+    /// widths on the version). Fuel's reader refuses v1, so for a v1 file this
+    /// header is the only one.
     ///
     /// Candle reads v1 (`VersionedMagic::GgufV1`). So the two parsers refuse
     /// DIFFERENT files, and before this was optional the call failed whenever
@@ -331,8 +332,8 @@ impl Content {
 
     /// Our parser's own header, or why it is absent.
     ///
-    /// ⚠️ Errors rather than returning an empty value. Our parser reads GGUF
-    /// v2/v3 only, so on a v1 file this is genuinely unavailable -- and an
+    /// Errors rather than returning an empty value. Our parser refuses some files (a version it does not know, a
+    /// malformed header), so the header can be genuinely unavailable -- and an
     /// empty header would be indistinguishable from a file with no tensors.
     fn require_header(&self) -> Result<&GGUFHeader> {
         match &self.header {
