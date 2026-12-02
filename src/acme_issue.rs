@@ -12,7 +12,7 @@ use anyhow::{Context, Result};
 use axum::Router;
 use instant_acme::{
     Account, AccountBuilder, AccountCredentials, AuthorizationStatus, ChallengeType, Identifier,
-    NewAccount, NewOrder, OrderStatus, RetryPolicy,
+    NewAccount, NewOrder, Order, OrderStatus, RetryPolicy,
 };
 
 use crate::tls::{AcmeChallengeHandler, with_acme_challenge};
@@ -46,31 +46,40 @@ pub(crate) fn ensure_crypto_provider() {
 /// (and the credentials kept, owner-only on Unix).
 async fn account_for(builder: AccountBuilder, params: &IssueParams<'_>) -> Result<Account> {
     let file = params.account_dir.join(ACCOUNT_FILE);
-    if let Ok(bytes) = std::fs::read(&file) {
-        let credentials: AccountCredentials = serde_json::from_slice(&bytes)
-            .with_context(|| format!("reading {}", file.display()))?;
-        return Ok(builder.from_credentials(credentials).await?);
+    match std::fs::read(&file) {
+        Ok(bytes) => restore_account(builder, &file, &bytes).await,
+        Err(_) => create_account(builder, params, &file).await,
     }
+}
+
+async fn restore_account(builder: AccountBuilder, file: &Path, bytes: &[u8]) -> Result<Account> {
+    let credentials: AccountCredentials =
+        serde_json::from_slice(bytes).with_context(|| format!("reading {}", file.display()))?;
+    Ok(builder.from_credentials(credentials).await?)
+}
+
+async fn create_account(
+    builder: AccountBuilder,
+    params: &IssueParams<'_>,
+    file: &Path,
+) -> Result<Account> {
     let contact: Vec<String> = if params.contact_email.is_empty() {
         Vec::new()
     } else {
         vec![format!("mailto:{}", params.contact_email)]
     };
     let contact_refs: Vec<&str> = contact.iter().map(String::as_str).collect();
+    let new_account = NewAccount {
+        contact: &contact_refs,
+        terms_of_service_agreed: true,
+        only_return_existing: false,
+    };
     let (account, credentials) = builder
-        .create(
-            &NewAccount {
-                contact: &contact_refs,
-                terms_of_service_agreed: true,
-                only_return_existing: false,
-            },
-            params.directory_url.to_string(),
-            None,
-        )
+        .create(&new_account, params.directory_url.to_string(), None)
         .await?;
     std::fs::create_dir_all(params.account_dir)?;
-    std::fs::write(&file, serde_json::to_vec_pretty(&credentials)?)?;
-    restrict_to_owner(&file);
+    std::fs::write(file, serde_json::to_vec_pretty(&credentials)?)?;
+    restrict_to_owner(file);
     Ok(account)
 }
 
@@ -122,6 +131,25 @@ async fn run_order(
         .map(|d| Identifier::Dns(d.clone()))
         .collect();
     let mut order = account.new_order(&NewOrder::new(&identifiers)).await?;
+    let tokens = answer_challenges(&mut order, handler).await?;
+    let status = order.poll_ready(&RetryPolicy::default()).await?;
+    for token in &tokens {
+        handler.remove_challenge(token);
+    }
+    anyhow::ensure!(
+        status == OrderStatus::Ready,
+        "the order ended {status:?}, not ready"
+    );
+    let key_pem = order.finalize().await?;
+    let chain_pem = order.poll_certificate(&RetryPolicy::default()).await?;
+    Ok((chain_pem.into_bytes(), key_pem.into_bytes()))
+}
+
+/// Put each pending authorization's HTTP-01 token into the responder and tell the CA it is ready. Returns the tokens.
+async fn answer_challenges(
+    order: &mut Order,
+    handler: &AcmeChallengeHandler,
+) -> Result<Vec<String>> {
     let mut tokens = Vec::new();
     let mut authorizations = order.authorizations();
     while let Some(result) = authorizations.next().await {
@@ -140,17 +168,7 @@ async fn run_order(
         tokens.push(token);
         challenge.set_ready().await?;
     }
-    let status = order.poll_ready(&RetryPolicy::default()).await?;
-    for token in &tokens {
-        handler.remove_challenge(token);
-    }
-    anyhow::ensure!(
-        status == OrderStatus::Ready,
-        "the order ended {status:?}, not ready"
-    );
-    let key_pem = order.finalize().await?;
-    let chain_pem = order.poll_certificate(&RetryPolicy::default()).await?;
-    Ok((chain_pem.into_bytes(), key_pem.into_bytes()))
+    Ok(tokens)
 }
 
 #[cfg(test)]

@@ -13,8 +13,8 @@
 
 use axum::Router;
 use instant_acme::{
-    Account, AuthorizationStatus, ChallengeType, Identifier, NewAccount, NewOrder, OrderStatus,
-    RetryPolicy,
+    Account, AuthorizationStatus, ChallengeType, Identifier, NewAccount, NewOrder, Order,
+    OrderStatus, RetryPolicy,
 };
 use lightbulb::tls::{AcmeChallengeHandler, with_acme_challenge};
 
@@ -23,33 +23,18 @@ fn loopback_directory(url: &str) -> bool {
         .is_some_and(|rest| rest.starts_with("localhost:") || rest.starts_with("127.0.0.1:"))
 }
 
-#[tokio::main]
-async fn main() -> anyhow::Result<()> {
-    // Both rustls crypto backends can be in the dependency graph once instant-acme's HTTP client is enabled, so the process
-    // provider is chosen explicitly (ring, the backend Lightbulb's own TLS uses).
-    let _ = rustls::crypto::ring::default_provider().install_default();
-    let Ok(directory) = std::env::var("LIGHTBULB_PEBBLE_URL") else {
-        println!("SKIPPED: LIGHTBULB_PEBBLE_URL is not set, nothing was issued");
-        return Ok(());
-    };
-    anyhow::ensure!(
-        loopback_directory(&directory),
-        "refusing {directory}: only a loopback Pebble directory is allowed, never a real CA"
-    );
-    let root = std::env::var("LIGHTBULB_PEBBLE_ROOT")
-        .unwrap_or_else(|_| "tests/pebble/certs/pebble.minica.pem".into());
-    let name =
-        std::env::var("LIGHTBULB_PEBBLE_NAME").unwrap_or_else(|_| "lightbulb-test.example".into());
-
-    // The plain-HTTP challenge responder, on the port Pebble validates against.
-    let handler = AcmeChallengeHandler::new();
-    let app = with_acme_challenge(Router::new(), handler.clone());
+/// The plain-HTTP challenge responder, on the port Pebble validates against.
+async fn start_responder(handler: AcmeChallengeHandler) -> anyhow::Result<()> {
+    let app = with_acme_challenge(Router::new(), handler);
     let listener = tokio::net::TcpListener::bind("0.0.0.0:5002").await?;
     tokio::spawn(async move {
         let _ = axum::serve(listener, app).await;
     });
+    Ok(())
+}
 
-    let (account, _credentials) = Account::builder_with_root(&root)?
+async fn new_account(root: &str, directory: String) -> anyhow::Result<Account> {
+    let (account, _credentials) = Account::builder_with_root(root)?
         .create(
             &NewAccount {
                 contact: &[],
@@ -60,9 +45,14 @@ async fn main() -> anyhow::Result<()> {
             None,
         )
         .await?;
-    let mut order = account
-        .new_order(&NewOrder::new(&[Identifier::Dns(name.clone())]))
-        .await?;
+    Ok(account)
+}
+
+/// Put each pending authorization's HTTP-01 token into the responder and tell the CA it is ready.
+async fn answer_challenges(
+    order: &mut Order,
+    handler: &AcmeChallengeHandler,
+) -> anyhow::Result<()> {
     let mut authorizations = order.authorizations();
     while let Some(result) = authorizations.next().await {
         let mut authz = result?;
@@ -78,6 +68,11 @@ async fn main() -> anyhow::Result<()> {
         );
         challenge.set_ready().await?;
     }
+    Ok(())
+}
+
+/// Wait for the order to be ready, finalize it, and report what was issued.
+async fn finish_order(mut order: Order, name: &str) -> anyhow::Result<()> {
     let status = order.poll_ready(&RetryPolicy::default()).await?;
     anyhow::ensure!(
         status == OrderStatus::Ready,
@@ -92,4 +87,32 @@ async fn main() -> anyhow::Result<()> {
         key_pem.len()
     );
     Ok(())
+}
+
+#[tokio::main]
+async fn main() -> anyhow::Result<()> {
+    // Both rustls crypto backends can be in the dependency graph once instant-acme's HTTP client is enabled, so the process
+    // provider is installed explicitly at startup (ring, the backend Lightbulb's own TLS uses).
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    let Ok(directory) = std::env::var("LIGHTBULB_PEBBLE_URL") else {
+        println!("SKIPPED: LIGHTBULB_PEBBLE_URL is not set, nothing was issued");
+        return Ok(());
+    };
+    anyhow::ensure!(
+        loopback_directory(&directory),
+        "refusing {directory}: only a loopback Pebble directory is allowed, never a real CA"
+    );
+    let root = std::env::var("LIGHTBULB_PEBBLE_ROOT")
+        .unwrap_or_else(|_| "tests/pebble/certs/pebble.minica.pem".into());
+    let name =
+        std::env::var("LIGHTBULB_PEBBLE_NAME").unwrap_or_else(|_| "lightbulb-test.example".into());
+
+    let handler = AcmeChallengeHandler::new();
+    start_responder(handler.clone()).await?;
+    let account = new_account(&root, directory).await?;
+    let mut order = account
+        .new_order(&NewOrder::new(&[Identifier::Dns(name.clone())]))
+        .await?;
+    answer_challenges(&mut order, &handler).await?;
+    finish_order(order, &name).await
 }
