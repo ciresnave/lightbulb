@@ -121,7 +121,7 @@
     ring               = "0.17"
     rustls-pemfile     = "2.1"
     rcgen              = { version = "0.14", default-features = false, features = ["ring"] }
-    instant-acme       = { version = "0.8", default-features = false, features = ["ring"] }
+    instant-acme       = { version = "0.8", default-features = false, features = ["ring", "hyper-rustls"] }
     x509-parser        = "0.18"
     time               = { version = "0.3", features = ["parsing", "formatting"] }
     base64             = "0.22"
