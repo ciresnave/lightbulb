@@ -6,7 +6,7 @@ A local ACME test CA, so issuance can be tested with no real CA and no network.
 - **pebble-challtestsrv** (answers DNS for the test name): `ghcr.io/letsencrypt/pebble-challtestsrv@sha256:0152c8cb506e2ecba2900ed47d23932e27e3e6575a7d2c8ef93c7719ee3dea4c`
 
 Both are pinned by digest (read with `docker images --digests` on 2026-11-29 and 2026-12-02), not by tag, so the test is reproducible.
-`certs/pebble.minica.pem` is Pebble's own public test root, copied out of the image; it is used ONLY by the test, through
+`certs/pebble.minica.pem` is Pebble's own public test root (`/test/certs/pebble.minica.pem` inside the pinned image; Pebble is MPL-2.0, https://github.com/letsencrypt/pebble), copied out of the image and committed with `git add -f` because `*.pem` is ignored here; it is used ONLY by the test, through
 `Account::builder_with_root`, and never in a product code path.
 
 ## Run
