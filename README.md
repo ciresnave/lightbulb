@@ -219,7 +219,7 @@ let tls = TlsConfig {
 
 **Use case:** Production deployments with reverse proxies (nginx, Caddy, Traefik)
 
-#### 4. ACME/Let's Encrypt (NOT IMPLEMENTED: a cached certificate is served, nothing is acquired)
+#### 4. ACME/Let's Encrypt (HTTP-01)
 
 ```rust
 let tls = TlsConfig {
@@ -231,6 +231,7 @@ let tls = TlsConfig {
         cert_dir: "/var/lib/lightbulb/certs".into(),
         cache_dir: "/var/lib/lightbulb/acme".into(),
         allow_self_signed_fallback: false, // default; see below
+        challenge_bind_address: None,      // default 0.0.0.0:80, where the CA validates over plain HTTP
     },
     https_bind_address: Some("0.0.0.0:443".to_string()),
     force_https: true,
@@ -241,9 +242,11 @@ let tls = TlsConfig {
 - HTTP-01 challenge handler infrastructure in place
 - ACME account and order management framework
 - Serves a valid certificate already cached as `acme_cert.pem`/`acme_key.pem` in `cert_dir`
+- Otherwise issues one over HTTP-01 (the account credentials are kept in `cache_dir`) and caches it
+- Installs the ring crypto provider explicitly at startup
 - Certificate renewal logic with 30-day buffer
 
-**Status:** ACME acquisition is NOT implemented (ROADMAP A8). With no valid cached certificate, the server REFUSES to start rather than serve a self-signed certificate you did not ask for. Setting `allow_self_signed_fallback: true` opts in to the old behaviour (a self-signed certificate for the first domain, logged at WARN on every start). For a trusted certificate today use `CertificateSource::Existing` (for example behind Caddy or nginx).
+**Status:** issuance is tested against a local test CA (`tests/pebble/README.md`), not against a public CA; renewal while running is not built (a certificate inside 30 days of expiry is replaced at the next start). The CA must reach `challenge_bind_address` on plain HTTP (port 80 by default). If issuance does not succeed and no valid certificate is cached, the server does not start rather than serve a self-signed certificate you did not ask for; `allow_self_signed_fallback: true` opts in to a self-signed certificate for the first domain (logged at WARN on every start). For a certificate behind Caddy or nginx use `CertificateSource::Existing`.
 
 **Use case:** Production deployments without reverse proxy, direct internet-facing servers
 
@@ -317,8 +320,10 @@ pub enum CertificateSource {
         contact_email: String,
         cert_dir: PathBuf,
         cache_dir: PathBuf,
-        /// Default false: refuse instead of serving self-signed (acquisition is not implemented).
+        /// Default false: do not start instead of serving self-signed when issuance does not succeed.
         allow_self_signed_fallback: bool,
+        /// Where the plain-HTTP challenge responder binds while issuing (default `0.0.0.0:80`).
+        challenge_bind_address: Option<String>,
     },
 }
 ```
