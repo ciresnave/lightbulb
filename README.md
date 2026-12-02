@@ -40,6 +40,7 @@ every op runs there.
 
 ## Binaries
 
+- `lightbulb` — the server (what `cargo run` starts)
 - `lightbulb-cli` — client for a running server
 - `lightbulb-probe` — measures which chat template a checkpoint actually
   responds to, for checkpoints that do not declare one
@@ -59,8 +60,9 @@ bugs. This was diagnosed by elimination; `-j 4` is the standing workaround.
 
 ## Models
 
-Model directories resolve in this order, a convention shared across these
-projects:
+The server reads `LIGHTBULB_MODELS_DIR` only (see the quickstart below). The
+test suite resolves model directories in this order, a convention shared across
+these projects:
 
 1. `$LIGHTBULB_MODELS_DIR`
 2. `$MODELS_DIR`
@@ -118,24 +120,58 @@ The license texts are `LICENSE-MIT` and `LICENSE-APACHE` at the repository root.
 attributions are in [`docs/THIRD_PARTY_NOTICES.md`](docs/THIRD_PARTY_NOTICES.md) (provenance method and
 evidence: [`PROVENANCE.md`](PROVENANCE.md)).
 
-## Offline, CPU-only quickstart
+## CPU-only quickstart
 
-Run a local model entirely offline on CPU through the API server. Put the model in a subdirectory of a models folder (GGUF is the primary format), then start the server bound to loopback without authentication (`--no-auth` is only accepted on loopback when no database is configured):
+Run a chat model on the CPU through the API server. No GPU, database or API key is needed. Building and downloading the model need the network; serving does not.
+
+You need a Rust toolchain with edition 2024 support, `git`, `curl`, about 2.2 GB for the model (plus the build) and enough free memory to hold it. The commands are bash syntax (on Windows, use Git Bash).
+
+**1. Build** (from a clone of this repository):
 
 ```bash
-LIGHTBULB_MODELS_DIR=./models LIGHTBULB_DEFAULT_MODEL=llama-3b LIGHTBULB_BIND_ADDRESS=127.0.0.1:8080 cargo run --release -- --no-auth
+cargo build --release -j 4
+```
+
+**2. Download a model** (TinyLlama 1.1B Chat, Apache-2.0, pinned to one revision) into its own folder under `./models`:
+
+```bash
+mkdir -p models/tinyllama
+base=https://huggingface.co/TinyLlama/TinyLlama-1.1B-Chat-v1.0/resolve/fe8a4ea1ffedaf415f4da2f062534de366a451e6
+for f in config.json tokenizer.json tokenizer_config.json model.safetensors; do
+  curl -fL -o models/tinyllama/$f $base/$f
+done
+```
+
+**3. Start the server** and leave it running. `--no-auth` is only accepted on loopback when no database is configured:
+
+```bash
+LIGHTBULB_MODELS_DIR=./models LIGHTBULB_DEFAULT_MODEL=tinyllama LIGHTBULB_BIND_ADDRESS=127.0.0.1:8080 cargo run --release -j 4 -- --no-auth
+```
+
+The model loads before the server answers. A warning that authentication is off is expected.
+
+**4. In a second terminal**, once `curl http://127.0.0.1:8080/health` prints `OK`:
+
+```bash
 curl http://127.0.0.1:8080/v1/models
 ```
 
-The earlier `local-llama-gen` subcommand was removed with the candlelight path; `QUICKSTART.md` has the full request examples.
+The list holds one entry with `"id":"tinyllama"` and `"lightbulb_loaded":true`. If `data` is empty, the model did not load: the server log says why.
 
-This path avoids any network calls and doesn't require GPU drivers, which is ideal for CI and deterministic tests.
+```bash
+curl http://127.0.0.1:8080/v1/chat/completions -H "Content-Type: application/json"   -d '{"model":"tinyllama","messages":[{"role":"user","content":"What is the capital of France?"}],"max_tokens":30,"temperature":0}'
+```
 
-### Why this path exists
+The reply's `content` was `The capital of France is Paris.` when this was run. CPU generation is slow.
 
-- Deterministic dev/CI without GPU or drivers
-- Works in air-gapped or rate-limited environments (no network)
-- Easier debugging and tracing on CPU
+### Model layouts
+
+`LIGHTBULB_DEFAULT_MODEL` names one entry directly inside `LIGHTBULB_MODELS_DIR`:
+
+- a **folder** is read as SafeTensors (as above);
+- a **`.gguf` file** is read as GGUF. It must be named with its extension; a folder that contains a `.gguf` file is not read as GGUF. `lightbulb-cli pull <repo>:<quant> --models-dir ./models` downloads one.
+
+`QUICKSTART.md` has the authenticated, database-backed setup.
 
 ## TLS/SSL Configuration
 

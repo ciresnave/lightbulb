@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — api: a loaded SafeTensors chat model is listed by /v1/models; README quickstart rewritten
+
+With a models directory, `GET /v1/models` listed only `.gguf` files and embedding models, so a loaded SafeTensors chat model was missing (`data: []`) although it answered requests; every loaded chat model is now listed (test red first). `cargo run` starts the server (`default-run`). The README quickstart names a model, a pinned download, the expected output and the two model layouts; its commands' model files and requests were run on CPU on Windows.
+
 ## 0.30.0 — **BREAKING**: `CertificateSource::Acme` gains `challenge_bind_address`; ACME issuance over HTTP-01 (tested against a local test CA)
 
 When no valid ACME certificate is cached, the server now issues one over HTTP-01 (`src/acme_issue.rs`): the account credentials are kept in `cache_dir`, the plain-HTTP challenge responder from slice 1 binds `challenge_bind_address` (new `Option<String>` field on `CertificateSource::Acme`, default `0.0.0.0:80`, `#[serde(default)]`; a struct-literal construction must add it) and the certificate is cached. If issuance does not succeed the server does not start unless `allow_self_signed_fallback` is set. The ring crypto provider is installed explicitly at startup. instant-acme gains its `hyper-rustls` feature (Cargo.toml +1 feature; the crate is already in the lock). Tested against a LOCAL Pebble test CA (`tests/pebble`, both images pinned by digest, loopback-only directory; the test prints a SKIPPED notice when `LIGHTBULB_PEBBLE_URL` is unset, so hosted CI shows the skip and the box's self-hosted runner runs it); NOT tested against any public CA; the success arm of the certificate path is exercised through `acme_issue::issue`, not through the server entry point. Renewal while running is not built.
