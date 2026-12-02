@@ -70,6 +70,10 @@ pub enum CertificateSource {
         /// opts in to that fallback, which is logged at WARN on every start.
         #[serde(default)]
         allow_self_signed_fallback: bool,
+        /// Where the plain-HTTP challenge responder binds while a certificate is being issued (default `0.0.0.0:80`,
+        /// the port a public CA validates against).
+        #[serde(default)]
+        challenge_bind_address: Option<String>,
     },
 }
 
@@ -86,6 +90,17 @@ impl Default for TlsConfig {
             force_https: false,
         }
     }
+}
+
+/// The settings of one ACME certificate request (the fields of [`CertificateSource::Acme`], borrowed).
+struct AcmeRequest<'a> {
+    directory_url: &'a str,
+    domains: &'a [String],
+    contact_email: &'a str,
+    cert_dir: &'a Path,
+    cache_dir: &'a Path,
+    allow_self_signed_fallback: bool,
+    challenge_bind: &'a str,
 }
 
 /// Certificate manager handles all certificate operations
@@ -106,6 +121,7 @@ impl CertificateManager {
             return Ok(None);
         }
 
+        crate::acme_issue::ensure_crypto_provider();
         let (cert_pem, key_pem) = match &self.config.cert_source {
             CertificateSource::Existing {
                 cert_path,
@@ -135,16 +151,18 @@ impl CertificateManager {
                 cert_dir,
                 cache_dir,
                 allow_self_signed_fallback,
+                challenge_bind_address,
             } => {
                 info!("Getting ACME certificate for domains: {:?}", domains);
-                self.get_acme_certificate(
+                self.get_acme_certificate(AcmeRequest {
                     directory_url,
                     domains,
                     contact_email,
                     cert_dir,
                     cache_dir,
-                    *allow_self_signed_fallback,
-                )
+                    allow_self_signed_fallback: *allow_self_signed_fallback,
+                    challenge_bind: challenge_bind_address.as_deref().unwrap_or("0.0.0.0:80"),
+                })
                 .await?
             }
         };
@@ -257,47 +275,76 @@ impl CertificateManager {
         Ok((cert_pem, key_pem))
     }
 
-    /// Get ACME certificate (Let's Encrypt, etc.)
-    async fn get_acme_certificate(
-        &self,
-        _directory_url: &str,
-        domains: &[String],
-        _contact_email: &str,
-        cert_dir: &Path,
-        _cache_dir: &Path,
-        allow_self_signed_fallback: bool,
-    ) -> Result<(Vec<u8>, Vec<u8>)> {
+    /// Get an ACME certificate: a valid cached one, else a new one from the CA (HTTP-01, see `acme_issue`). When issuance
+    /// fails the server REFUSES to start unless `allow_self_signed_fallback` is set, in which case a self-signed
+    /// certificate is generated and the failure is logged at WARN.
+    async fn get_acme_certificate(&self, req: AcmeRequest<'_>) -> Result<(Vec<u8>, Vec<u8>)> {
         info!(
             "Starting ACME certificate acquisition for domains: {:?}",
-            domains
+            req.domains
         );
-
-        // Check if we have cached valid certificates
-        let cert_path = cert_dir.join("acme_cert.pem");
-        let key_path = cert_dir.join("acme_key.pem");
-
-        if cert_path.exists() && key_path.exists() {
-            if let Ok((cert_pem, key_pem)) =
-                self.load_existing_certificate(&cert_path, &key_path).await
-            {
-                if self.is_certificate_valid(&cert_pem).unwrap_or(false) {
-                    info!("Using existing valid ACME certificate");
-                    return Ok((cert_pem, key_pem));
-                }
+        let cert_path = req.cert_dir.join("acme_cert.pem");
+        let key_path = req.cert_dir.join("acme_key.pem");
+        if let Some(cached) = self.valid_cached(&cert_path, &key_path).await {
+            info!("Using existing valid ACME certificate");
+            return Ok(cached);
+        }
+        let issued = self.issue_certificate(&req).await;
+        match issued {
+            Ok((cert_pem, key_pem)) => {
+                fs::create_dir_all(req.cert_dir).await?;
+                fs::write(&cert_path, &cert_pem).await?;
+                fs::write(&key_path, &key_pem).await?;
+                info!("Issued a new ACME certificate for {:?}", req.domains);
+                Ok((cert_pem, key_pem))
             }
+            Err(e) if req.allow_self_signed_fallback => {
+                let default_domain = "localhost".to_string();
+                let common_name = req.domains.first().unwrap_or(&default_domain);
+                warn!(
+                    "SERVING A SELF-SIGNED CERTIFICATE for {common_name} instead of an ACME one: issuance failed ({e:#}) \
+                     and `allow_self_signed_fallback` is set. Clients will not trust it."
+                );
+                self.generate_self_signed_certificate(common_name, req.domains)
+            }
+            Err(e) => anyhow::bail!(
+                "ACME issuance failed ({e:#}) and no valid ACME certificate is cached in {:?}, so there is no certificate \
+                 to serve. Not substituting a self-signed one: set `allow_self_signed_fallback` to opt in, or use \
+                 CertificateSource::Existing or SelfSigned.",
+                req.cert_dir
+            ),
         }
+    }
 
-        if !allow_self_signed_fallback {
-            anyhow::bail!(
-                "ACME certificate acquisition is not implemented yet (ROADMAP A8) and no valid ACME certificate is                  cached in {cert_dir:?}, so there is no certificate to serve. Refusing to substitute a self-signed one:                  set `allow_self_signed_fallback` to opt in, or use CertificateSource::Existing or SelfSigned."
-            );
+    /// The cached certificate and key when both files are there and the certificate is still valid.
+    async fn valid_cached(&self, cert_path: &Path, key_path: &Path) -> Option<(Vec<u8>, Vec<u8>)> {
+        if !(cert_path.exists() && key_path.exists()) {
+            return None;
         }
-        let default_domain = "localhost".to_string();
-        let common_name = domains.first().unwrap_or(&default_domain);
-        warn!(
-            "SERVING A SELF-SIGNED CERTIFICATE for {common_name} instead of an ACME one: ACME acquisition is not              implemented (ROADMAP A8) and `allow_self_signed_fallback` is set. Clients will not trust it."
-        );
-        self.generate_self_signed_certificate(common_name, domains)
+        let (cert_pem, key_pem) = self
+            .load_existing_certificate(cert_path, key_path)
+            .await
+            .ok()?;
+        self.is_certificate_valid(&cert_pem)
+            .unwrap_or(false)
+            .then_some((cert_pem, key_pem))
+    }
+
+    /// One issuance against the configured directory, with the public roots (a local test CA's root is only ever given
+    /// to `acme_issue::issue` by a test).
+    async fn issue_certificate(&self, req: &AcmeRequest<'_>) -> Result<(Vec<u8>, Vec<u8>)> {
+        crate::acme_issue::issue(
+            instant_acme::Account::builder()?,
+            AcmeChallengeHandler::new(),
+            crate::acme_issue::IssueParams {
+                directory_url: req.directory_url,
+                contact_email: req.contact_email,
+                domains: req.domains,
+                account_dir: req.cache_dir,
+                challenge_bind: req.challenge_bind,
+            },
+        )
+        .await
     }
 
     /// Check if certificate is still valid (not expired)
@@ -496,6 +543,8 @@ mod tests {
                 cert_dir: dir.to_path_buf(),
                 cache_dir: dir.to_path_buf(),
                 allow_self_signed_fallback: allow,
+                // A port the test can always bind: the CA address does not resolve, so issuance fails before any validation.
+                challenge_bind_address: Some("127.0.0.1:0".to_string()),
             },
             https_bind_address: None,
             force_https: false,

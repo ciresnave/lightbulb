@@ -38,7 +38,8 @@ async fn main() -> anyhow::Result<()> {
     );
     let root = std::env::var("LIGHTBULB_PEBBLE_ROOT")
         .unwrap_or_else(|_| "tests/pebble/certs/pebble.minica.pem".into());
-    let name = std::env::var("LIGHTBULB_PEBBLE_NAME").unwrap_or_else(|_| "lightbulb-test.example".into());
+    let name =
+        std::env::var("LIGHTBULB_PEBBLE_NAME").unwrap_or_else(|_| "lightbulb-test.example".into());
 
     // The plain-HTTP challenge responder, on the port Pebble validates against.
     let handler = AcmeChallengeHandler::new();
@@ -78,7 +79,10 @@ async fn main() -> anyhow::Result<()> {
         challenge.set_ready().await?;
     }
     let status = order.poll_ready(&RetryPolicy::default()).await?;
-    anyhow::ensure!(status == OrderStatus::Ready, "order is {status:?}, not ready");
+    anyhow::ensure!(
+        status == OrderStatus::Ready,
+        "order is {status:?}, not ready"
+    );
     let key_pem = order.finalize().await?;
     let chain_pem = order.poll_certificate(&RetryPolicy::default()).await?;
     println!(

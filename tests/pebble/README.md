@@ -12,7 +12,7 @@ Both are pinned by digest (read with `docker images --digests` on 2026-11-29 and
 ## Run
 
 ```text
-# the address of THIS machine as seen from a container (not the hosts-file entry: on the first machine it was stale)
+# the address of THIS machine as seen from a container (not the hosts-file entry, which can differ)
 docker run --rm <any image with sh> sh -c "getent hosts host.docker.internal"        # 192.168.65.254 on Docker Desktop
 LIGHTBULB_HOST_IP=<that address> docker compose -f tests/pebble/docker-compose.yml up -d
 LIGHTBULB_PEBBLE_URL=https://localhost:14000/dir cargo run --example acme_pebble_issue
@@ -26,5 +26,10 @@ The host firewall must let a container reach port 5002 on the host.
 Safety: the example (and any test built on it) aborts unless the directory URL is a loopback address, so it can never be pointed at
 a real CA. Without `LIGHTBULB_PEBBLE_URL` it prints a SKIPPED notice and does nothing (it is not `#[ignore]`).
 
-Measured 2026-12-02 (one run, this machine): one certificate for `lightbulb-test.example`, a chain of 2 certificates, issued
-through `tls::with_acme_challenge`. Not measured: renewal, more than one name, a second account, any real CA.
+The Rust test `acme_issue::tests::issues_one_certificate_from_a_local_pebble` does the same through the product's `acme_issue::issue`,
+trusting only Pebble's root (`Account::builder_with_root`); without `LIGHTBULB_PEBBLE_URL` it prints a SKIPPED notice (hosted CI shows
+that), and on this box's self-hosted runner it runs with the rig up. Install the ring provider explicitly at startup when both rustls
+backends are present (`acme_issue::ensure_crypto_provider`).
+
+Measured 2026-12-02 (one run each, this machine): one certificate for `lightbulb-test.example`, a chain of 2 certificates, from the
+example and from the test. Not measured: renewal, more than one name, a second account, any real CA.
