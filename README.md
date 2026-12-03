@@ -180,7 +180,7 @@ The reply's `content` was `The capital of France is Paris.` when this was run. C
 `LIGHTBULB_DEFAULT_MODEL` names one entry directly inside `LIGHTBULB_MODELS_DIR`:
 
 - a **folder** is read as SafeTensors (as above);
-- a **`.gguf` file** is read as GGUF. It must be named with its extension; a folder that contains a `.gguf` file is not read as GGUF. `lightbulb-cli pull <repo>:<quant> --models-dir ./models` downloads one. GGUF support for llama-family models is not yet reliable; use SafeTensors.
+- a **`.gguf` file** is read as GGUF. It must be named with its extension; a folder that contains a `.gguf` file is not read as GGUF. `lightbulb-cli pull <repo>:<quant> --models-dir ./models` downloads one.
 
 `QUICKSTART.md` has the authenticated, database-backed setup.
 
