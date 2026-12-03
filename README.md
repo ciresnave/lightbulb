@@ -124,7 +124,14 @@ evidence: [`PROVENANCE.md`](PROVENANCE.md)).
 
 Run a chat model on the CPU through the API server. No GPU, database or API key is needed. Building and downloading the model need the network; serving does not.
 
-You need a Rust toolchain with edition 2024 support, `git`, `curl`, about 2.2 GB of disk for the model (plus the build) and about 7 GB of free memory. The commands are bash syntax (on Windows, use Git Bash).
+You need:
+
+- a Rust toolchain with edition 2024 support, `git`, `curl` and a C/C++ compiler (the build compiles C and C++ code);
+- on Windows, the MSVC C++ build tools (Visual Studio Build Tools, "Desktop development with C++"). The commands are bash syntax, so run them in Git Bash;
+- about 2.2 GB of disk for the model, plus about 2 GB of build output and the downloaded crates;
+- about 7 GB of free memory. The server's preflight reports 4.80 GB (weights and KV cache), but the process measured about 6.9 GiB after one chat request.
+
+The timings and sizes here come from one Windows machine with an existing Rust setup, which had CMake and no NASM installed.
 
 **1. Clone and build:**
 
@@ -133,6 +140,8 @@ git clone https://github.com/ciresnave/lightbulb
 cd lightbulb
 cargo build --release -j 4
 ```
+
+The build took about 14 minutes on that machine.
 
 **2. Download a model** (TinyLlama 1.1B Chat, Apache-2.0, pinned to one revision) into its own folder under `./models`:
 
@@ -164,7 +173,7 @@ The list holds one entry with `"id":"tinyllama"` and `"lightbulb_loaded":true`. 
 curl http://127.0.0.1:8080/v1/chat/completions -H "Content-Type: application/json"   -d '{"model":"tinyllama","messages":[{"role":"user","content":"What is the capital of France?"}],"max_tokens":30,"temperature":0}'
 ```
 
-The reply's `content` was `The capital of France is Paris.` when this was run. CPU generation is slow: the one-line reply can take about a minute.
+The reply's `content` was `The capital of France is Paris.` when this was run. CPU generation is slow: this reply (8 tokens) took about 52 seconds, with nothing printed until it was done.
 
 ### Model layouts
 
