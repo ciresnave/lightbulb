@@ -113,8 +113,9 @@ fn gguf_names(dir: &str) -> Vec<String> {
     names
 }
 
-/// The models a request can name: with a [`ModelManager`](crate::api::manager::ModelManager)
-/// every model in the models directory (loaded or not, `lightbulb_loaded` says which);
+/// The models listed: with a [`ModelManager`](crate::api::manager::ModelManager), every
+/// `.gguf` and embedding model in the models directory (loaded or not, `lightbulb_loaded`
+/// says which) and any other loaded chat model;
 /// without one, only the loaded model.
 fn available_models(state: &AppState) -> Vec<ModelInfo> {
     let dir = state.config.models_dir.as_deref();
@@ -139,7 +140,17 @@ fn available_models(state: &AppState) -> Vec<ModelInfo> {
     let Some(dir) = dir else {
         return Vec::new();
     };
-    let mut out: Vec<ModelInfo> = gguf_names(dir)
+    let mut chat = gguf_names(dir);
+    // A loaded chat model need not be a `.gguf` here (a SafeTensors directory): list it too.
+    chat.extend(state.models.names().into_iter().filter(|n| {
+        state
+            .models
+            .get(n)
+            .is_some_and(|e| e.inference_tx.is_some())
+    }));
+    chat.sort();
+    chat.dedup();
+    let mut out: Vec<ModelInfo> = chat
         .into_iter()
         .map(|name| {
             let loaded = state
@@ -363,6 +374,35 @@ mod tests {
         let (status, body) = call(st, Method::GET, "/v1/models/a.GGUF").await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(body["lightbulb_loaded"], false);
+    }
+
+    /// A loaded chat model that is not a `.gguf` file (a SafeTensors directory) is listed.
+    #[tokio::test]
+    async fn with_a_manager_a_loaded_directory_model_is_listed() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join("safetensors-model")).unwrap();
+        let mut st = state(false);
+        st.config.models_dir = Some(dir.path().to_string_lossy().into_owned());
+        st.models = crate::api::ModelRegistry::default();
+        st.models.set(
+            "safetensors-model",
+            crate::api::ModelEntry {
+                inference_tx: Some(std::sync::mpsc::sync_channel(1).0),
+                ..Default::default()
+            },
+        );
+        st.manager = Some(std::sync::Arc::new(crate::api::manager::ModelManager::new(
+            st.models.clone(),
+            std::sync::Arc::new(NoLoad),
+            std::sync::Arc::new(|| u64::MAX),
+            std::time::Duration::from_secs(1),
+        )));
+        let (_, body) = call(st, Method::GET, "/v1/models").await;
+        assert_eq!(
+            id_and_loaded(&body),
+            vec![("safetensors-model".to_string(), true)],
+            "{body}"
+        );
     }
 
     #[tokio::test]
