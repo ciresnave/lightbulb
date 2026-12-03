@@ -1,5 +1,7 @@
 # Fresh-eyes README trial
 
+**The 0.30.1 trial below was not fully isolated: workspace rules and a memory index were loaded into it automatically, and its task gave it the repository URL.**
+
 ## 2026-12-02, README of the published 0.30.1: PASS
 
 A Sonnet subagent was given only the README (identical to the one in the 0.30.1 crate) in a folder outside the workspace. Limit: it was not a blank newcomer, since workspace instructions, a memory index and recent commit subjects were loaded into it automatically (it says so below), and the task gave it the repository URL. One run, Windows, CPU.
