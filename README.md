@@ -124,11 +124,13 @@ evidence: [`PROVENANCE.md`](PROVENANCE.md)).
 
 Run a chat model on the CPU through the API server. No GPU, database or API key is needed. Building and downloading the model need the network; serving does not.
 
-You need a Rust toolchain with edition 2024 support, `git`, `curl`, about 2.2 GB for the model (plus the build) and enough free memory to hold it. The commands are bash syntax (on Windows, use Git Bash).
+You need a Rust toolchain with edition 2024 support, `git`, `curl`, about 2.2 GB of disk for the model (plus the build) and about 7 GB of free memory. The commands are bash syntax (on Windows, use Git Bash).
 
-**1. Build** (from a clone of this repository):
+**1. Clone and build:**
 
 ```bash
+git clone https://github.com/ciresnave/lightbulb
+cd lightbulb
 cargo build --release -j 4
 ```
 
@@ -148,7 +150,7 @@ done
 LIGHTBULB_MODELS_DIR=./models LIGHTBULB_DEFAULT_MODEL=tinyllama LIGHTBULB_BIND_ADDRESS=127.0.0.1:8080 cargo run --release -j 4 -- --no-auth
 ```
 
-The model loads before the server answers. A warning that authentication is off is expected.
+The model loads before the server answers. Compiler warnings print first; Ctrl+C stops the server. A warning that authentication is off is expected.
 
 **4. In a second terminal**, once `curl http://127.0.0.1:8080/health` prints `OK`:
 
@@ -162,7 +164,7 @@ The list holds one entry with `"id":"tinyllama"` and `"lightbulb_loaded":true`. 
 curl http://127.0.0.1:8080/v1/chat/completions -H "Content-Type: application/json"   -d '{"model":"tinyllama","messages":[{"role":"user","content":"What is the capital of France?"}],"max_tokens":30,"temperature":0}'
 ```
 
-The reply's `content` was `The capital of France is Paris.` when this was run. CPU generation is slow.
+The reply's `content` was `The capital of France is Paris.` when this was run. CPU generation is slow: the one-line reply can take about a minute.
 
 ### Model layouts
 
