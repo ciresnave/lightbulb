@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.31.0 — **BREAKING**: Fuel 0.67.0 and hf-hub 1.0
+
+Takes Fuel 0.67.0 for every `fuel-*` dependency (was 0.60.0). The lockfile moves with it: `hf-hub` 0.5.0 to 1.0.0 (with the
+`hf-xet` crates it pulls), `unpopped-vocab` 0.66.26, the `mlmf-*` crates 0.12.3 and the Baracuda line to
+`0.1.0-alpha.246`. Fuel 0.67.0 loads `llama`-architecture GGUF attention rows in Hugging Face order (fuel#750), so such files load different weights than before.
+
+`docs/FRESH-EYES-TRIAL.md` now opens by saying the 0.30.1 trial was not fully isolated (auto-loaded workspace rules and memory index; repository URL given by the task). With it, TinyLlama (Q8_0, Q4_0, Q4_K_M) and SmolLM2-360M (Q8_0) GGUF files each answered one chat prompt correctly on CPU (one run per file; not a quality benchmark).
+
+## 0.30.2 — docs: fresh-eyes README trial recorded; quickstart states clone, memory and timing
+
+Adds `docs/FRESH-EYES-TRIAL.md` (one agent run of the 0.30.1 README quickstart: pass, with its gaps) and fixes five gaps in the quickstart: the clone command, memory (preflight 4.80 GB, about 6.9 GiB measured), build time and disk, CPU reply time, and Windows build prerequisites; also warnings and Ctrl+C. Docs only.
+
+## 0.30.1 — api: a loaded SafeTensors chat model is listed by /v1/models; README quickstart rewritten
+
+With a models directory, `GET /v1/models` listed only `.gguf` files and embedding models, so a loaded SafeTensors chat model was missing (`data: []`) although it answered requests; every loaded chat model is now listed (test red first). `cargo run` starts the server (`default-run`). The README quickstart names a model, a pinned download, the expected output and the two model layouts; its model files and requests were run on CPU on Windows.
+
+## 0.30.0 — **BREAKING**: `CertificateSource::Acme` gains `challenge_bind_address`; ACME issuance over HTTP-01 (tested against a local test CA)
+
+When no valid ACME certificate is cached, the server now issues one over HTTP-01 (`src/acme_issue.rs`): the account credentials are kept in `cache_dir`, the plain-HTTP challenge responder from slice 1 binds `challenge_bind_address` (new `Option<String>` field on `CertificateSource::Acme`, default `0.0.0.0:80`, `#[serde(default)]`; a struct-literal construction must add it) and the certificate is cached. If issuance does not succeed the server does not start unless `allow_self_signed_fallback` is set. The ring crypto provider is installed explicitly at startup. instant-acme gains its `hyper-rustls` feature (Cargo.toml +1 feature; the crate is already in the lock). Tested against a LOCAL Pebble test CA (`tests/pebble`, both images pinned by digest, loopback-only directory; the test prints a SKIPPED notice when `LIGHTBULB_PEBBLE_URL` is unset, so hosted CI shows the skip and the box's self-hosted runner runs it); NOT tested against any public CA; the success arm of the certificate path is exercised through `acme_issue::issue`, not through the server entry point. Renewal while running is not built.
+
+## 0.29.6 — admin: GET cache/policy reports the prefix-cache policy this process runs
+
+Adds a read-only admin route `GET /v1/lightbulb/admin/cache/policy` (same admin check as the other admin routes: no key is 401, a user key 403): `prefix_sharing`, `prefix_retention_blocks`, `prefix_retention_effective` (a budget AND prefix sharing on, the engine's own rule), `kv_block_tokens` and `retention_max_depth_blocks`. `KV_BLOCK_SIZE` and `RETENTION_MAX_DEPTH` become `pub(crate)` (the route is in a different module of the same crate) so it reads the engine's values instead of copies. No general config route: the configuration holds connection settings. Authorisation is covered by tests that attach the key info directly, not by a test through the real authentication layer. Tests (a 501 stub first, then the handler): admin-only with non-default values, the effective rule with both controls (budget with sharing off, sharing with a zero budget), and the unauthenticated refusal. Also restores the doc comment of the system_metrics test, which an earlier insertion had split.
+
+## 0.29.5 — gguf: the parser reads GGUF v1 headers (u32 widths)
+
+`parse_gguf` now accepts GGUF v1 (counts, string lengths, array lengths and tensor dimensions are `u32`; tensor offsets stay `u64`), so `tinyllamas-stories-260k-f32.gguf` (48 tensors, 18 KV pairs, 512-token vocabulary; the last tensor ends exactly at the end of the file) has readable metadata, tokenizer and tensor directory. Fuel's reader still refuses v1, so its tensors cannot be loaded: the file stays unservable. Test first: the synthetic v1 header test returned "Unsupported GGUF version: 1" before the change. The version-gate tests now refuse version 4; `gguf_dtype_census` reports a v1 refusal by the live reader as its own row instead of a dtype refusal. Corpus (34 files): sweep 28 rebuilt / 6 refused (was 27 / 7); dtype census 14 accepted, 1 version-refused, 0 dtype-refused.
+
 ## 0.29.4 — tls: ACME HTTP-01 challenge responder is answered before the HTTPS redirect and authentication (slice 1, no issuance yet)
 
 Adds `tls::with_acme_challenge`, which mounts the existing `AcmeChallengeHandler` as the outermost layer, and wires it into `serve` only when TLS is enabled with an ACME certificate source. A CA validates over plain HTTP, so `/.well-known/acme-challenge/{token}` must not be redirected to HTTPS or require an API key. Tests (red first: 308 where 200/404 were expected): a known token is 200 with its key authorisation over plain HTTP, an unknown token is 404, any other path (including another `.well-known` path) is still redirected. No issuance flow adds tokens yet, so every token is 404 today; nothing was run against any CA. The `serve` wiring is not covered by a test.

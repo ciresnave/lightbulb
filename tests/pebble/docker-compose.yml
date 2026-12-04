@@ -1,0 +1,23 @@
+# Local ACME test CA for the ACME issuance test: Pebble (Let's Encrypt's test CA) plus its challenge test server (DNS only).
+# Both images are pinned BY DIGEST (resolved 2026-11-29 with `docker images --digests`), not by tag.
+#
+#   LIGHTBULB_HOST_IP=<this machine's address as seen from containers> docker compose -f tests/pebble/docker-compose.yml up -d
+#
+# On Docker Desktop that address is the `host.docker.internal` entry in the hosts file. Pebble validates HTTP-01 by resolving the
+# test name through the challenge test server and connecting to <that address>:5002, where the test runs its plain-HTTP responder.
+services:
+  challtestsrv:
+    image: ghcr.io/letsencrypt/pebble-challtestsrv@sha256:0152c8cb506e2ecba2900ed47d23932e27e3e6575a7d2c8ef93c7719ee3dea4c
+    command: ["-defaultIPv4", "${LIGHTBULB_HOST_IP:?set LIGHTBULB_HOST_IP}", "-defaultIPv6", "", "-http01", "", "-https01", "", "-tlsalpn01", ""]
+    ports:
+      - "127.0.0.1:8055:8055"
+  pebble:
+    image: ghcr.io/letsencrypt/pebble@sha256:ddf230642b1a584f519f32e347de1b05a6e4c1f6c35c1863b33effeab5f78199
+    command: ["-config", "/test/config/pebble-config.json", "-dnsserver", "challtestsrv:8053"]
+    environment:
+      PEBBLE_VA_NOSLEEP: "1"
+    ports:
+      - "127.0.0.1:14000:14000"
+      - "127.0.0.1:15000:15000"
+    depends_on:
+      - challtestsrv

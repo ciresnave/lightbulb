@@ -40,6 +40,7 @@ every op runs there.
 
 ## Binaries
 
+- `lightbulb` — the server (what `cargo run` starts)
 - `lightbulb-cli` — client for a running server
 - `lightbulb-probe` — measures which chat template a checkpoint actually
   responds to, for checkpoints that do not declare one
@@ -59,8 +60,9 @@ bugs. This was diagnosed by elimination; `-j 4` is the standing workaround.
 
 ## Models
 
-Model directories resolve in this order, a convention shared across these
-projects:
+The server reads `LIGHTBULB_MODELS_DIR` only (see the quickstart below). The
+test suite resolves model directories in this order, a convention shared across
+these projects:
 
 1. `$LIGHTBULB_MODELS_DIR`
 2. `$MODELS_DIR`
@@ -118,24 +120,69 @@ The license texts are `LICENSE-MIT` and `LICENSE-APACHE` at the repository root.
 attributions are in [`docs/THIRD_PARTY_NOTICES.md`](docs/THIRD_PARTY_NOTICES.md) (provenance method and
 evidence: [`PROVENANCE.md`](PROVENANCE.md)).
 
-## Offline, CPU-only quickstart
+## CPU-only quickstart
 
-Run a local model entirely offline on CPU through the API server. Put the model in a subdirectory of a models folder (GGUF is the primary format), then start the server bound to loopback without authentication (`--no-auth` is only accepted on loopback when no database is configured):
+Run a chat model on the CPU through the API server. No GPU, database or API key is needed. Building and downloading the model need the network; serving does not.
+
+You need:
+
+- a Rust toolchain with edition 2024 support, `git`, `curl` and a C/C++ compiler (the build compiles C and C++ code);
+- on Windows, the MSVC C++ build tools (Visual Studio Build Tools, "Desktop development with C++"). The commands are bash syntax, so run them in Git Bash;
+- about 2.2 GB of disk for the model, plus about 2 GB of build output and the downloaded crates;
+- about 7 GB of free memory. The server's preflight reports 4.80 GB (weights and KV cache), but the process measured about 6.9 GiB after one chat request.
+
+The timings and sizes here come from one Windows machine with an existing Rust setup, which had CMake and no NASM installed.
+
+**1. Clone and build:**
 
 ```bash
-LIGHTBULB_MODELS_DIR=./models LIGHTBULB_DEFAULT_MODEL=llama-3b LIGHTBULB_BIND_ADDRESS=127.0.0.1:8080 cargo run --release -- --no-auth
+git clone https://github.com/ciresnave/lightbulb
+cd lightbulb
+cargo build --release -j 4
+```
+
+The build took about 14 minutes on that machine.
+
+**2. Download a model** (TinyLlama 1.1B Chat, Apache-2.0, pinned to one revision) into its own folder under `./models`:
+
+```bash
+mkdir -p models/tinyllama
+base=https://huggingface.co/TinyLlama/TinyLlama-1.1B-Chat-v1.0/resolve/fe8a4ea1ffedaf415f4da2f062534de366a451e6
+for f in config.json tokenizer.json tokenizer_config.json model.safetensors; do
+  curl -fL -o models/tinyllama/$f $base/$f
+done
+```
+
+**3. Start the server** and leave it running. `--no-auth` is only accepted on loopback when no database is configured:
+
+```bash
+LIGHTBULB_MODELS_DIR=./models LIGHTBULB_DEFAULT_MODEL=tinyllama LIGHTBULB_BIND_ADDRESS=127.0.0.1:8080 cargo run --release -j 4 -- --no-auth
+```
+
+The model loads before the server answers. Compiler warnings print first; Ctrl+C stops the server. A warning that authentication is off is expected.
+
+**4. In a second terminal**, once `curl http://127.0.0.1:8080/health` prints `OK`:
+
+```bash
 curl http://127.0.0.1:8080/v1/models
 ```
 
-The earlier `local-llama-gen` subcommand was removed with the candlelight path; `QUICKSTART.md` has the full request examples.
+The list holds one entry with `"id":"tinyllama"` and `"lightbulb_loaded":true`. If `data` is empty, the model did not load: the server log says why.
 
-This path avoids any network calls and doesn't require GPU drivers, which is ideal for CI and deterministic tests.
+```bash
+curl http://127.0.0.1:8080/v1/chat/completions -H "Content-Type: application/json"   -d '{"model":"tinyllama","messages":[{"role":"user","content":"What is the capital of France?"}],"max_tokens":30,"temperature":0}'
+```
 
-### Why this path exists
+The reply's `content` was `The capital of France is Paris.` when this was run. CPU generation is slow: this reply (8 tokens) took about 52 seconds, with nothing printed until it was done.
 
-- Deterministic dev/CI without GPU or drivers
-- Works in air-gapped or rate-limited environments (no network)
-- Easier debugging and tracing on CPU
+### Model layouts
+
+`LIGHTBULB_DEFAULT_MODEL` names one entry directly inside `LIGHTBULB_MODELS_DIR`:
+
+- a **folder** is read as SafeTensors (as above);
+- a **`.gguf` file** is read as GGUF. It must be named with its extension; a folder that contains a `.gguf` file is not read as GGUF. `lightbulb-cli pull <repo>:<quant> --models-dir ./models` downloads one.
+
+`QUICKSTART.md` has the authenticated, database-backed setup.
 
 ## TLS/SSL Configuration
 
@@ -219,7 +266,7 @@ let tls = TlsConfig {
 
 **Use case:** Production deployments with reverse proxies (nginx, Caddy, Traefik)
 
-#### 4. ACME/Let's Encrypt (NOT IMPLEMENTED: a cached certificate is served, nothing is acquired)
+#### 4. ACME/Let's Encrypt (HTTP-01)
 
 ```rust
 let tls = TlsConfig {
@@ -231,6 +278,7 @@ let tls = TlsConfig {
         cert_dir: "/var/lib/lightbulb/certs".into(),
         cache_dir: "/var/lib/lightbulb/acme".into(),
         allow_self_signed_fallback: false, // default; see below
+        challenge_bind_address: None,      // default 0.0.0.0:80, where the CA validates over plain HTTP
     },
     https_bind_address: Some("0.0.0.0:443".to_string()),
     force_https: true,
@@ -241,9 +289,11 @@ let tls = TlsConfig {
 - HTTP-01 challenge handler infrastructure in place
 - ACME account and order management framework
 - Serves a valid certificate already cached as `acme_cert.pem`/`acme_key.pem` in `cert_dir`
+- Otherwise issues one over HTTP-01 (the account credentials are kept in `cache_dir`) and caches it
+- Installs the ring crypto provider explicitly at startup
 - Certificate renewal logic with 30-day buffer
 
-**Status:** ACME acquisition is NOT implemented (ROADMAP A8). With no valid cached certificate, the server REFUSES to start rather than serve a self-signed certificate you did not ask for. Setting `allow_self_signed_fallback: true` opts in to the old behaviour (a self-signed certificate for the first domain, logged at WARN on every start). For a trusted certificate today use `CertificateSource::Existing` (for example behind Caddy or nginx).
+**Status:** issuance is tested against a local test CA (`tests/pebble/README.md`), not against a public CA; renewal while running is not built (a certificate inside 30 days of expiry is replaced at the next start). The CA must reach `challenge_bind_address` on plain HTTP (port 80 by default). If issuance does not succeed and no valid certificate is cached, the server does not start rather than serve a self-signed certificate you did not ask for; `allow_self_signed_fallback: true` opts in to a self-signed certificate for the first domain (logged at WARN on every start). For a certificate behind Caddy or nginx use `CertificateSource::Existing`.
 
 **Use case:** Production deployments without reverse proxy, direct internet-facing servers
 
@@ -317,8 +367,10 @@ pub enum CertificateSource {
         contact_email: String,
         cert_dir: PathBuf,
         cache_dir: PathBuf,
-        /// Default false: refuse instead of serving self-signed (acquisition is not implemented).
+        /// Default false: do not start instead of serving self-signed when issuance does not succeed.
         allow_self_signed_fallback: bool,
+        /// Where the plain-HTTP challenge responder binds while issuing (default `0.0.0.0:80`).
+        challenge_bind_address: Option<String>,
     },
 }
 ```
