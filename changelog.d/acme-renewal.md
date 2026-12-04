@@ -11,3 +11,5 @@ Verified by unit tests (a real in-memory TLS handshake before and after a swap; 
 Added `GET /v1/lightbulb/admin/model/info` (admin-only): the default model name and, per held model, its kind, whether it can answer now, and which tier resolved its chat template.
 
 `force_https` redirects only requests that arrive over HTTP.
+
+README: quickstart moved ahead of Building and now states the measured peak memory; the TLS section is marked embedder-only and rewritten against the real `TlsConfig` (the earlier snippets named fields that do not exist; the new ones compile); a real `lightbulb-cli pull` example; `/models/` is ignored by git.

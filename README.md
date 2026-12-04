@@ -6,10 +6,83 @@ OpenAI-compatible HTTP API.
 ## Status
 
 Working and under active development. The server builds, starts, and serves
-completions; the library carries ~650 unit tests plus integration suites that
+completions; the library carries unit tests plus integration suites that
 drive the real HTTP surface against a local checkpoint.
 
 It is **not** released and the API is **not** stable.
+
+## CPU-only quickstart
+
+Run a chat model on the CPU through the API server. No GPU, database or API key is needed. Building and downloading the model need the network; serving does not.
+
+You need:
+
+- a Rust toolchain with edition 2024 support, `git`, `curl` and a C/C++ compiler (the build compiles C and C++ code);
+- on Windows, the MSVC C++ build tools (Visual Studio Build Tools, "Desktop development with C++"). The commands are bash syntax, so run them in Git Bash;
+- about 2.2 GB of disk for the model, plus about 2 GB of build output and the downloaded crates;
+- about 16 GB of free memory for this model. The server's preflight reports 4.80 GB (weights and KV cache), but the process measured 6.9 GiB resident once loaded and a **peak of 15.3 GiB** (peak working set; peak commit the same) during the first chat request.
+- on an 8 GB machine, do not expect this quickstart to work: the peak is about twice the physical memory, so expect heavy paging or an out-of-memory failure. It has not been tried on one.
+
+CMake and NASM are not required: on Windows with the MSVC tools the release build succeeded with neither available. Elsewhere this has not been checked. The timings and sizes here come from one Windows machine with an existing Rust setup.
+
+**1. Clone and build:**
+
+```bash
+git clone https://github.com/ciresnave/lightbulb
+cd lightbulb
+cargo build --release -j 4
+```
+
+The build took about 14 minutes on that machine.
+
+**2. Download a model** (TinyLlama 1.1B Chat, Apache-2.0, pinned to one revision) into its own folder under `./models`:
+
+```bash
+mkdir -p models/tinyllama
+base=https://huggingface.co/TinyLlama/TinyLlama-1.1B-Chat-v1.0/resolve/fe8a4ea1ffedaf415f4da2f062534de366a451e6
+for f in config.json tokenizer.json tokenizer_config.json model.safetensors; do
+  curl -fL -o models/tinyllama/$f $base/$f
+done
+```
+
+**3. Start the server** and leave it running. `--no-auth` is only accepted on loopback when no database is configured:
+
+```bash
+LIGHTBULB_MODELS_DIR=./models LIGHTBULB_DEFAULT_MODEL=tinyllama LIGHTBULB_BIND_ADDRESS=127.0.0.1:8080 cargo run --release -j 4 -- --no-auth
+```
+
+Compiler warnings print first. `/health` can answer before the model has finished loading (about 10 to 40 seconds on that machine). A warning that authentication is off is expected.
+
+**4. In a second terminal**, once `curl http://127.0.0.1:8080/health` prints `OK`:
+
+```bash
+curl http://127.0.0.1:8080/v1/models
+```
+
+The list holds one entry with `"id":"tinyllama"` and `"lightbulb_loaded":true`. If `data` is empty, the model did not load: the server log says why.
+
+```bash
+curl http://127.0.0.1:8080/v1/chat/completions -H "Content-Type: application/json"   -d '{"model":"tinyllama","messages":[{"role":"user","content":"What is the capital of France?"}],"max_tokens":30,"temperature":0}'
+```
+
+The reply's `content` was `The capital of France is Paris.` when this was run. CPU generation is slow: this reply (8 tokens) took about 52 seconds, with nothing printed until it was done.
+
+### Model layouts
+
+`LIGHTBULB_DEFAULT_MODEL` names one entry directly inside `LIGHTBULB_MODELS_DIR`:
+
+- a **folder** is read as SafeTensors (as above);
+- a **`.gguf` file** is read as GGUF. It must be named with its extension; a folder that contains a `.gguf` file is not read as GGUF. `lightbulb-cli pull <repo>:<quant>` downloads one. For example (about 640 MB), after the build in step 1:
+
+```bash
+./target/release/lightbulb-cli pull Qwen/Qwen3-0.6B-GGUF:Q8_0 --models-dir ./models
+```
+
+  Then start the server as in step 3 with `LIGHTBULB_DEFAULT_MODEL=Qwen3-0.6B-Q8_0.gguf`. Its memory preflight reported 16.22 GB (mostly KV cache), far more than the file size.
+
+With a server running, `./target/release/lightbulb-cli --url http://127.0.0.1:8080 list` shows its models.
+
+`QUICKSTART.md` has the authenticated, database-backed setup.
 
 ## Backends
 
@@ -36,7 +109,8 @@ unverified against the portfolio's other quantization code) — see
 
 Other features: `cuda`, `fuel-cuda`, `vulkan`. Op placement on the Fuel path is
 per-op and decided by Fuel's planner — enabling a GPU feature does not mean
-every op runs there.
+every op runs there. This README does not cover building with those features:
+its build commands and prerequisites are for the CPU-only build.
 
 ## Binaries
 
@@ -54,13 +128,16 @@ cargo build -j 4
 cargo test  -j 4 --lib
 ```
 
+Run these in a clone (quickstart step 1). The integration suites need setup that
+this README does not cover.
+
 Full build parallelism ICEs rustc on some machines here and surfaces as
 misleading `rlib format` or `E0786 paging file` errors that look like unrelated
 bugs. This was diagnosed by elimination; `-j 4` is the standing workaround.
 
 ## Models
 
-The server reads `LIGHTBULB_MODELS_DIR` only (see the quickstart below). The
+The server reads `LIGHTBULB_MODELS_DIR` only (see the quickstart above). The
 test suite resolves model directories in this order, a convention shared across
 these projects:
 
@@ -120,153 +197,79 @@ The license texts are `LICENSE-MIT` and `LICENSE-APACHE` at the repository root.
 attributions are in [`docs/THIRD_PARTY_NOTICES.md`](docs/THIRD_PARTY_NOTICES.md) (provenance method and
 evidence: [`PROVENANCE.md`](PROVENANCE.md)).
 
-## CPU-only quickstart
-
-Run a chat model on the CPU through the API server. No GPU, database or API key is needed. Building and downloading the model need the network; serving does not.
-
-You need:
-
-- a Rust toolchain with edition 2024 support, `git`, `curl` and a C/C++ compiler (the build compiles C and C++ code);
-- on Windows, the MSVC C++ build tools (Visual Studio Build Tools, "Desktop development with C++"). The commands are bash syntax, so run them in Git Bash;
-- about 2.2 GB of disk for the model, plus about 2 GB of build output and the downloaded crates;
-- about 7 GB of free memory. The server's preflight reports 4.80 GB (weights and KV cache), but the process measured about 6.9 GiB after one chat request.
-
-The timings and sizes here come from one Windows machine with an existing Rust setup, which had CMake and no NASM installed.
-
-**1. Clone and build:**
-
-```bash
-git clone https://github.com/ciresnave/lightbulb
-cd lightbulb
-cargo build --release -j 4
-```
-
-The build took about 14 minutes on that machine.
-
-**2. Download a model** (TinyLlama 1.1B Chat, Apache-2.0, pinned to one revision) into its own folder under `./models`:
-
-```bash
-mkdir -p models/tinyllama
-base=https://huggingface.co/TinyLlama/TinyLlama-1.1B-Chat-v1.0/resolve/fe8a4ea1ffedaf415f4da2f062534de366a451e6
-for f in config.json tokenizer.json tokenizer_config.json model.safetensors; do
-  curl -fL -o models/tinyllama/$f $base/$f
-done
-```
-
-**3. Start the server** and leave it running. `--no-auth` is only accepted on loopback when no database is configured:
-
-```bash
-LIGHTBULB_MODELS_DIR=./models LIGHTBULB_DEFAULT_MODEL=tinyllama LIGHTBULB_BIND_ADDRESS=127.0.0.1:8080 cargo run --release -j 4 -- --no-auth
-```
-
-The model loads before the server answers. Compiler warnings print first; Ctrl+C stops the server. A warning that authentication is off is expected.
-
-**4. In a second terminal**, once `curl http://127.0.0.1:8080/health` prints `OK`:
-
-```bash
-curl http://127.0.0.1:8080/v1/models
-```
-
-The list holds one entry with `"id":"tinyllama"` and `"lightbulb_loaded":true`. If `data` is empty, the model did not load: the server log says why.
-
-```bash
-curl http://127.0.0.1:8080/v1/chat/completions -H "Content-Type: application/json"   -d '{"model":"tinyllama","messages":[{"role":"user","content":"What is the capital of France?"}],"max_tokens":30,"temperature":0}'
-```
-
-The reply's `content` was `The capital of France is Paris.` when this was run. CPU generation is slow: this reply (8 tokens) took about 52 seconds, with nothing printed until it was done.
-
-### Model layouts
-
-`LIGHTBULB_DEFAULT_MODEL` names one entry directly inside `LIGHTBULB_MODELS_DIR`:
-
-- a **folder** is read as SafeTensors (as above);
-- a **`.gguf` file** is read as GGUF. It must be named with its extension; a folder that contains a `.gguf` file is not read as GGUF. `lightbulb-cli pull <repo>:<quant> --models-dir ./models` downloads one.
-
-`QUICKSTART.md` has the authenticated, database-backed setup.
-
 ## TLS/SSL Configuration
 
-Lightbulb's API server supports comprehensive TLS/SSL configuration for secure HTTPS deployments. The implementation includes automatic certificate management, HTTP-to-HTTPS redirects, and support for multiple deployment scenarios.
+**For embedders only.** TLS is configured through the library's `ApiConfig::tls`.
+The `lightbulb` binary has no flag, environment variable or config file for it and
+always serves plain HTTP; to put HTTPS in front of the binary, use a reverse proxy
+(nginx, Caddy) and keep the binary on loopback.
 
-### Quick Start: Self-Signed Certificates (Development)
+### Self-signed certificate (development)
 
-For development and testing, enable self-signed certificates:
+A complete program (it also needs `anyhow` and `tokio` with `macros` and
+`rt-multi-thread` as dependencies). It serves HTTP on 8080 and HTTPS on 8443,
+without authentication, on loopback only:
 
 ```rust
-use lightbulb::api::{ApiConfig, TlsConfig, CertificateSource};
+use std::sync::{Arc, Mutex};
 
-let config = ApiConfig {
-    bind_address: "127.0.0.1:8080".to_string(),
-    tls: TlsConfig {
-        enabled: true,
-        cert_source: CertificateSource::SelfSigned {
-            cache_dir: "./certs".to_string(),
+use lightbulb::api::{ApiConfig, ApiServer};
+use lightbulb::engine::{MemoryAwareScheduler, memory_aware_scheduler::MemoryAwareConfig};
+use lightbulb::tls::{CertificateSource, TlsConfig};
+
+#[tokio::main]
+async fn main() -> anyhow::Result<()> {
+    let config = ApiConfig {
+        bind_address: "127.0.0.1:8080".to_string(),
+        no_auth: true, // no database: only accepted on loopback
+        enable_admin_api: false,
+        enable_audit_log: false,
+        tls: TlsConfig {
+            enabled: true,
+            cert_source: CertificateSource::SelfSigned {
+                common_name: "localhost".to_string(),
+                san_list: vec!["localhost".to_string(), "127.0.0.1".to_string()],
+                cert_dir: "./certs".into(),
+            },
+            https_bind_address: Some("127.0.0.1:8443".to_string()),
+            force_https: false,
         },
-        https_bind_address: Some("127.0.0.1:8443".to_string()),
-        force_https: true,
-    },
-    // ... other config
-};
+        ..Default::default()
+    };
+    let scheduler = Arc::new(Mutex::new(MemoryAwareScheduler::new(
+        MemoryAwareConfig::default(),
+    )));
+    ApiServer::new(config, scheduler).await?.serve().await?;
+    Ok(())
+}
 ```
 
-### Certificate Management Strategies
+The certificate and key are written to `cert_dir` as `cert.pem` and `key.pem`,
+valid for one year, and reused; one with 30 days or less left is replaced at the
+next start. Browsers warn about self-signed certificates.
 
-Lightbulb supports four deployment scenarios:
+The other sources below are values for the same `tls` field. `TlsConfig::default()`
+is TLS off.
 
-#### 1. HTTP-Only (Development/Testing)
-
-```rust
-let tls = TlsConfig {
-    enabled: false,
-    ..Default::default()
-};
-```
-
-**Use case:** Local development, CI/CD environments, internal testing
-
-#### 2. Self-Signed Certificates (Internal/Development)
-
-```rust
-let tls = TlsConfig {
-    enabled: true,
-    cert_source: CertificateSource::SelfSigned {
-        cache_dir: "./certs".to_string(),
-    },
-    https_bind_address: Some("0.0.0.0:8443".to_string()),
-    force_https: true,
-};
-```
-
-**Features:**
-- Automatic certificate generation with Subject Alternative Names
-- Certificate caching (30-day validity with auto-renewal)
-- Suitable for internal networks and development environments
-- No external dependencies
-
-**Use case:** Development servers, internal tools, testing environments
-
-#### 3. Existing Certificates (Production)
+### Existing certificate files
 
 ```rust
 let tls = TlsConfig {
     enabled: true,
     cert_source: CertificateSource::Existing {
-        cert_path: "/etc/letsencrypt/live/example.com/fullchain.pem".to_string(),
-        key_path: "/etc/letsencrypt/live/example.com/privkey.pem".to_string(),
+        cert_path: "/etc/letsencrypt/live/example.com/fullchain.pem".into(),
+        key_path: "/etc/letsencrypt/live/example.com/privkey.pem".into(),
     },
     https_bind_address: Some("0.0.0.0:443".to_string()),
-    force_https: true,
+    force_https: false,
 };
 ```
 
-**Features:**
-- Use certificates from Let's Encrypt, commercial CAs, or internal PKI
-- Automatic certificate validation with 30-day renewal buffer
-- Supports PEM format certificates
+PEM files, read once at start. Their expiry is not checked and they are not
+renewed or reloaded: that is for whatever issued them. Restrict the key file's
+permissions.
 
-**Use case:** Production deployments with reverse proxies (nginx, Caddy, Traefik)
-
-#### 4. ACME/Let's Encrypt (HTTP-01)
+### ACME/Let's Encrypt (HTTP-01)
 
 ```rust
 let tls = TlsConfig {
@@ -281,159 +284,44 @@ let tls = TlsConfig {
         challenge_bind_address: None,      // default 0.0.0.0:80, where the CA validates over plain HTTP
     },
     https_bind_address: Some("0.0.0.0:443".to_string()),
-    force_https: true,
+    force_https: false,
 };
 ```
 
 **Features:**
-- HTTP-01 challenge handler infrastructure in place
-- ACME account and order management framework
 - Serves a valid certificate already cached as `acme_cert.pem`/`acme_key.pem` in `cert_dir`
 - Otherwise issues one over HTTP-01 (the account credentials are kept in `cache_dir`) and caches it
 - Installs the ring crypto provider explicitly at startup
-- Certificate renewal logic with 30-day buffer
+- Renews while running (see Status)
 
 **Status:** issuance is tested against a local test CA (`tests/pebble/README.md`), not against a public CA; a running server checks every 12 hours and replaces a certificate that has 30 days or less left, without a restart (a failed renewal is logged at ERROR, retried hourly, and the current certificate stays in service; renewal against a CA has not been run end to end). A start whose renewal fails serves the cached certificate while it is unexpired. The CA must reach `challenge_bind_address` on plain HTTP (port 80 by default). If issuance does not succeed and no valid certificate is cached, the server does not start rather than serve a self-signed certificate you did not ask for; `allow_self_signed_fallback: true` opts in to a self-signed certificate for the first domain (logged at WARN on every start). For a certificate behind Caddy or nginx use `CertificateSource::Existing`.
 
 **Use case:** Production deployments without reverse proxy, direct internet-facing servers
 
-### HTTP-to-HTTPS Redirect
+### `force_https` and the HTTP port
 
-When `force_https: true`, Lightbulb automatically redirects HTTP requests to HTTPS:
+With TLS enabled, both listeners run. `https_bind_address: None` derives the HTTPS
+address from `bind_address` (`:8080` becomes `:8443`).
 
-```rust
-let tls = TlsConfig {
-    enabled: true,
-    force_https: true,
-    https_bind_address: Some("0.0.0.0:8443".to_string()),
-    cert_source: CertificateSource::SelfSigned {
-        cache_dir: "./certs".to_string(),
-    },
-};
-```
+- With `force_https: false` (the default) the HTTP port serves the whole API in
+  plain text as well.
+- `force_https: true` redirects only requests that arrive over HTTP: they get
+  `308 Permanent Redirect` (unless they carry `X-Forwarded-Proto: https`). For
+  an HTTP/1.1 request the redirect target is `https://localhost/<path>`.
 
-**Features:**
-- Preserves original request path and query parameters
-- Supports `X-Forwarded-Proto` header for reverse proxy setups
-- Returns 301 Permanent Redirect for SEO compliance
+### Testing it
 
-### Dual HTTP/HTTPS Servers
-
-When TLS is enabled, Lightbulb runs both HTTP and HTTPS servers simultaneously:
-
-```rust
-// HTTP server on :8080 (redirects to HTTPS if force_https=true)
-// HTTPS server on :8443 (serves API requests securely)
-```
-
-This allows:
-- HTTP health checks while serving HTTPS traffic
-- ACME HTTP-01 challenge responses on port 80
-- Gradual migration from HTTP to HTTPS
-
-### Configuration Reference
-
-```rust
-pub struct TlsConfig {
-    /// Enable TLS/SSL support
-    pub enabled: bool,
-    
-    /// Certificate source strategy
-    pub cert_source: CertificateSource,
-    
-    /// HTTPS bind address (None = derive from HTTP address with port 8443)
-    pub https_bind_address: Option<String>,
-    
-    /// Force HTTP-to-HTTPS redirects
-    pub force_https: bool,
-}
-
-pub enum CertificateSource {
-    /// Use existing certificate files
-    Existing {
-        cert_path: String,
-        key_path: String,
-    },
-    
-    /// Generate self-signed certificates
-    SelfSigned {
-        cache_dir: String,
-    },
-    
-    /// Acquire certificates via ACME protocol (Let's Encrypt)
-    Acme {
-        directory_url: String,
-        domains: Vec<String>,
-        contact_email: String,
-        cert_dir: PathBuf,
-        cache_dir: PathBuf,
-        /// Default false: do not start instead of serving self-signed when issuance does not succeed.
-        allow_self_signed_fallback: bool,
-        /// Where the plain-HTTP challenge responder binds while issuing (default `0.0.0.0:80`).
-        challenge_bind_address: Option<String>,
-    },
-}
-```
-
-### Certificate Validation and Renewal
-
-Lightbulb automatically validates certificates and triggers renewal when:
-- Certificate is expired
-- Certificate expires within 30 days
-- Certificate file is missing or invalid
-
-For self-signed certificates, renewal regenerates the certificate automatically. For existing certificates, check your certificate provider's renewal process.
-
-### Security Considerations
-
-1. **File Permissions:** Ensure certificate and key files have restrictive permissions:
-   ```bash
-   chmod 600 /path/to/privkey.pem
-   chmod 644 /path/to/fullchain.pem
-   ```
-
-2. **Self-Signed Certificates:** Not suitable for public-facing production servers. Browsers will show security warnings. Use only for:
-   - Development environments
-   - Internal networks with trusted clients
-   - Testing scenarios
-
-3. **Reverse Proxy Setup:** For production, consider using a reverse proxy (nginx, Caddy) to handle TLS termination:
-   - Reverse proxy manages certificates (Let's Encrypt, commercial CA)
-   - Lightbulb runs with TLS disabled behind the proxy
-   - Proxy forwards traffic to Lightbulb's HTTP endpoint
-
-4. **Port Requirements:** 
-   - Port 80 required for ACME HTTP-01 challenges
-   - Port 443 standard for HTTPS
-   - Custom ports supported (e.g., 8443 for development)
-
-### Testing TLS Configuration
+These work against a running program built like the one above, **not** against
+the `lightbulb` binary:
 
 ```bash
-# Test HTTPS endpoint
-curl -k https://localhost:8443/health
-
-# Test HTTP-to-HTTPS redirect
-curl -v http://localhost:8080/health
-# Should return 301 redirect to https://localhost:8443/health
-
-# Verify certificate details
-openssl s_client -connect localhost:8443 -showcerts
+curl -k https://localhost:8443/health   # OK
+curl http://localhost:8080/health       # OK (force_https is false)
+openssl s_client -connect localhost:8443 -showcerts   # needs openssl
 ```
 
-### Troubleshooting
-
-**Issue:** "Certificate validation failed"
-- **Solution:** Check certificate file paths and permissions. Ensure certificate is valid and not expired.
-
-**Issue:** "Address already in use"
-- **Solution:** Another service is using the HTTPS port. Change `https_bind_address` or stop the conflicting service.
-
-**Issue:** "ACME challenge failed"
-- **Solution:** Ensure port 80 is accessible from the internet. Check firewall rules and DNS configuration.
-
-**Issue:** Browser security warning with self-signed certificates
-- **Solution:** This is expected behavior. For development, add exception in browser. For production, use certificates from a trusted CA.
+If ACME issuance does not succeed, check that the CA can reach the challenge
+address (port 80) and that DNS points at this machine.
 
 ## Multi-GPU Inference
 
