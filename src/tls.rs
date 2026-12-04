@@ -468,6 +468,8 @@ impl CertificateManager {
 }
 
 /// HTTPS redirect middleware
+///
+/// For an HTTP/1.1 request the redirect target is `https://localhost/<path>`.
 pub async fn https_redirect_middleware(
     request: axum::extract::Request,
     next: axum::middleware::Next,
