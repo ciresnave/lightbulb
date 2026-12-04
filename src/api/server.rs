@@ -223,16 +223,17 @@ impl ApiServer {
         }
 
         // ACME HTTP-01: when the certificate comes from ACME, answer `/.well-known/acme-challenge/{token}` before the
-        // HTTPS redirect and before authentication (the CA validates over plain HTTP). No issuance flow adds tokens yet
-        // (ROADMAP A8, docs/A8-ACME-DESIGN.md slice 1), so today every token is a 404.
-        let app = if tls_config.enabled
+        // HTTPS redirect and before authentication (the CA validates over plain HTTP). Renewal (`acme_renew`) puts its
+        // tokens into this handler.
+        let acme_handler = (tls_config.enabled
             && matches!(
                 tls_config.cert_source,
                 crate::tls::CertificateSource::Acme { .. }
-            ) {
-            crate::tls::with_acme_challenge(app, crate::tls::AcmeChallengeHandler::new())
-        } else {
-            app
+            ))
+        .then(crate::tls::AcmeChallengeHandler::new);
+        let app = match &acme_handler {
+            Some(handler) => crate::tls::with_acme_challenge(app, handler.clone()),
+            None => app,
         };
 
         let app = app.with_state(self.state);
@@ -240,21 +241,15 @@ impl ApiServer {
         if let Some((cert_pem, key_pem)) = tls_server_config {
             let https_bind_address = cert_manager.https_bind_address(&http_bind_address);
 
-            // Parse TLS certificates and key
             use rustls::ServerConfig;
-            use rustls::pki_types::{CertificateDer, PrivateKeyDer};
-            use std::io::Cursor;
             use tokio_rustls::TlsAcceptor;
 
-            let certs: Vec<CertificateDer> = rustls_pemfile::certs(&mut Cursor::new(&cert_pem))
-                .collect::<Result<Vec<_>, _>>()?;
-
-            let key = rustls_pemfile::private_key(&mut Cursor::new(&key_pem))?
-                .ok_or_else(|| anyhow::anyhow!("No private key found in PEM file"))?;
-
+            let serving = Arc::new(crate::acme_renew::SwappableCert::new(
+                crate::acme_renew::certified_key(&cert_pem, &key_pem)?,
+            ));
             let mut tls_config = ServerConfig::builder()
                 .with_no_client_auth()
-                .with_single_cert(certs, key)?;
+                .with_cert_resolver(serving.clone());
 
             tls_config.alpn_protocols = vec![b"h2".to_vec(), b"http/1.1".to_vec()];
             let tls_acceptor = TlsAcceptor::from(Arc::new(tls_config));
@@ -357,6 +352,15 @@ impl ApiServer {
                     });
                 }
             });
+
+            // Started after both listeners are bound: a challenge address they hold is then answered by `http_app`.
+            if let Some(handler) = acme_handler {
+                tokio::spawn(crate::acme_renew::renew_forever(
+                    cert_manager,
+                    handler,
+                    serving,
+                ));
+            }
 
             // Wait for either server to fail (they both run indefinitely)
             tokio::select! {

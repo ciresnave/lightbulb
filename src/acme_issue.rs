@@ -29,6 +29,9 @@ pub(crate) struct IssueParams<'a> {
     pub account_dir: &'a Path,
     /// The address the plain-HTTP challenge responder binds while the order is open (port 80 for a public CA).
     pub challenge_bind: &'a str,
+    /// True while a server that answers from the same handler is running: if `challenge_bind` is already in use, rely on
+    /// that server instead of failing.
+    pub responder_may_be_taken: bool,
 }
 
 const ACCOUNT_FILE: &str = "acme_account.json";
@@ -84,13 +87,13 @@ async fn create_account(
 }
 
 #[cfg(unix)]
-fn restrict_to_owner(path: &Path) {
+pub(crate) fn restrict_to_owner(path: &Path) {
     use std::os::unix::fs::PermissionsExt;
     let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600));
 }
 
 #[cfg(not(unix))]
-fn restrict_to_owner(_path: &Path) {}
+pub(crate) fn restrict_to_owner(_path: &Path) {}
 
 /// Run the plain-HTTP challenge responder on `bind` until the returned task is aborted.
 async fn start_responder(
@@ -113,10 +116,23 @@ pub(crate) async fn issue(
     params: IssueParams<'_>,
 ) -> Result<(Vec<u8>, Vec<u8>)> {
     ensure_crypto_provider();
-    let responder = start_responder(params.challenge_bind, handler.clone()).await?;
+    let responder = match start_responder(params.challenge_bind, handler.clone()).await {
+        Ok(task) => Some(task),
+        Err(e) if params.responder_may_be_taken && address_in_use(&e) => None,
+        Err(e) => return Err(e),
+    };
     let result = run_order(builder, &handler, &params).await;
-    responder.abort();
+    if let Some(task) = responder {
+        task.abort();
+        // Wait for it: the listener is only closed once the task is gone, and the caller may bind the address next.
+        let _ = task.await;
+    }
     result
+}
+
+fn address_in_use(e: &anyhow::Error) -> bool {
+    e.downcast_ref::<std::io::Error>()
+        .is_some_and(|io| io.kind() == std::io::ErrorKind::AddrInUse)
 }
 
 async fn run_order(
@@ -182,6 +198,17 @@ mod tests {
             .is_some_and(|rest| rest.starts_with("localhost:") || rest.starts_with("127.0.0.1:"))
     }
 
+    #[tokio::test]
+    async fn a_taken_challenge_address_is_recognised_as_such() {
+        let held = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let taken = held.local_addr().unwrap().to_string();
+        let err = start_responder(&taken, AcmeChallengeHandler::new())
+            .await
+            .expect_err("the address is held");
+        assert!(address_in_use(&err), "{err:#}");
+        assert!(!address_in_use(&anyhow::anyhow!("something else")));
+    }
+
     /// Issues ONE certificate from a local Pebble (`tests/pebble`, started with `LIGHTBULB_HOST_IP`), trusting only Pebble's
     /// own root. A test that cannot run on hosted CI: without `LIGHTBULB_PEBBLE_URL` it prints a SKIPPED notice.
     #[tokio::test]
@@ -212,6 +239,7 @@ mod tests {
                 domains: &domains,
                 account_dir: dir.path(),
                 challenge_bind: "0.0.0.0:5002",
+                responder_may_be_taken: false,
             },
         )
         .await
@@ -225,6 +253,34 @@ mod tests {
         assert!(
             dir.path().join("acme_account.json").exists(),
             "the account credentials must be kept for the next run"
+        );
+
+        // The renewal shape: a running server holds the challenge port and answers from the handler it was given.
+        let held = tokio::net::TcpListener::bind("0.0.0.0:5002")
+            .await
+            .expect("the first responder has been stopped");
+        let handler = AcmeChallengeHandler::new();
+        let app = with_acme_challenge(Router::new(), handler.clone());
+        let server = tokio::spawn(async move { axum::serve(held, app).await });
+        let (again, _) = issue(
+            Account::builder_with_root(&root).expect("Pebble root"),
+            handler,
+            IssueParams {
+                directory_url: &directory,
+                contact_email: "",
+                domains: &domains,
+                account_dir: dir.path(),
+                challenge_bind: "0.0.0.0:5002",
+                responder_may_be_taken: true,
+            },
+        )
+        .await
+        .expect("renewal while the server holds the challenge port");
+        server.abort();
+        assert_ne!(
+            again,
+            chain.into_bytes(),
+            "a new certificate, not the old one"
         );
     }
 }

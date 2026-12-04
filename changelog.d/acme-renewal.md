@@ -1,0 +1,11 @@
+kind: ACME renewal while running; admin model/info
+---
+A server with an ACME source now checks its certificate every 12 hours and replaces one with 30 days or less left without a restart: the TLS config takes its certificate from a swappable resolver, and the challenge tokens go into the handler the server's own router answers from (a challenge address the server already holds is not an error). A failed renewal is logged at ERROR, retried hourly, and the current certificate stays in service; a start whose renewal fails serves the cached certificate while it is unexpired, where it used to refuse.
+
+A cached certificate chain is read the same way whether or not its base64 is padded.
+
+A cached key that does not belong to the cached certificate is treated as nothing cached, and the cached key file is owner-only on Unix.
+
+Verified by unit tests (a real in-memory TLS handshake before and after a swap; the renewal window; the failure paths; chains with and without padding). Against the local Pebble CA (not a public one) a second certificate was issued while another listener held the challenge port; the 12-hour loop itself has not been run against a CA. Fixed on the way: the challenge responder was aborted without being waited for, so the port could still be held when the server bound it.
+
+Added `GET /v1/lightbulb/admin/model/info` (admin-only): the default model name and, per held model, its kind, whether it can answer now, and which tier resolved its chat template.

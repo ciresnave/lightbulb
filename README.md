@@ -293,7 +293,7 @@ let tls = TlsConfig {
 - Installs the ring crypto provider explicitly at startup
 - Certificate renewal logic with 30-day buffer
 
-**Status:** issuance is tested against a local test CA (`tests/pebble/README.md`), not against a public CA; renewal while running is not built (a certificate inside 30 days of expiry is replaced at the next start). The CA must reach `challenge_bind_address` on plain HTTP (port 80 by default). If issuance does not succeed and no valid certificate is cached, the server does not start rather than serve a self-signed certificate you did not ask for; `allow_self_signed_fallback: true` opts in to a self-signed certificate for the first domain (logged at WARN on every start). For a certificate behind Caddy or nginx use `CertificateSource::Existing`.
+**Status:** issuance is tested against a local test CA (`tests/pebble/README.md`), not against a public CA; a running server checks every 12 hours and replaces a certificate that has 30 days or less left, without a restart (a failed renewal is logged at ERROR, retried hourly, and the current certificate stays in service; renewal against a CA has not been run end to end). A start whose renewal fails serves the cached certificate while it is unexpired. The CA must reach `challenge_bind_address` on plain HTTP (port 80 by default). If issuance does not succeed and no valid certificate is cached, the server does not start rather than serve a self-signed certificate you did not ask for; `allow_self_signed_fallback: true` opts in to a self-signed certificate for the first domain (logged at WARN on every start). For a certificate behind Caddy or nginx use `CertificateSource::Existing`.
 
 **Use case:** Production deployments without reverse proxy, direct internet-facing servers
 

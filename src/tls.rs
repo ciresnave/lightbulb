@@ -103,6 +103,23 @@ struct AcmeRequest<'a> {
     challenge_bind: &'a str,
 }
 
+const DAY_SECS: i64 = 24 * 3600;
+/// A certificate with this long or less to live is due for replacement.
+const RENEWAL_WINDOW_SECS: i64 = 30 * DAY_SECS;
+
+/// Seconds until the LEAF (the first certificate of the chain) expires; zero or less once it has.
+fn seconds_left(cert_pem: &[u8]) -> Result<i64> {
+    let leaf = rustls_pemfile::certs(&mut std::io::Cursor::new(cert_pem))
+        .next()
+        .context("No certificate found in PEM file")??;
+    let (_, cert) = x509_parser::parse_x509_certificate(&leaf)
+        .map_err(|e| anyhow::anyhow!("Failed to parse certificate: {}", e))?;
+    let now = SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)?
+        .as_secs();
+    Ok(cert.validity.not_after.timestamp() - i64::try_from(now)?)
+}
+
 /// Certificate manager handles all certificate operations
 pub struct CertificateManager {
     config: TlsConfig,
@@ -144,26 +161,10 @@ impl CertificateManager {
                     .await?
             }
 
-            CertificateSource::Acme {
-                directory_url,
-                domains,
-                contact_email,
-                cert_dir,
-                cache_dir,
-                allow_self_signed_fallback,
-                challenge_bind_address,
-            } => {
+            CertificateSource::Acme { domains, .. } => {
                 info!("Getting ACME certificate for domains: {:?}", domains);
-                self.get_acme_certificate(AcmeRequest {
-                    directory_url,
-                    domains,
-                    contact_email,
-                    cert_dir,
-                    cache_dir,
-                    allow_self_signed_fallback: *allow_self_signed_fallback,
-                    challenge_bind: challenge_bind_address.as_deref().unwrap_or("0.0.0.0:80"),
-                })
-                .await?
+                let req = self.acme_request().context("the source is ACME")?;
+                self.get_acme_certificate(req).await?
             }
         };
 
@@ -283,19 +284,24 @@ impl CertificateManager {
             "Starting ACME certificate acquisition for domains: {:?}",
             req.domains
         );
-        let cert_path = req.cert_dir.join("acme_cert.pem");
-        let key_path = req.cert_dir.join("acme_key.pem");
-        if let Some(cached) = self.valid_cached(&cert_path, &key_path).await {
+        let cached = self.cached(req.cert_dir).await;
+        if let Some((cert_pem, key_pem, left)) = &cached
+            && *left > RENEWAL_WINDOW_SECS
+        {
             info!("Using existing valid ACME certificate");
-            return Ok(cached);
+            return Ok((cert_pem.clone(), key_pem.clone()));
         }
-        let issued = self.issue_certificate(&req).await;
+        let issued = self
+            .issue_and_store(&req, AcmeChallengeHandler::new(), false)
+            .await;
         match issued {
-            Ok((cert_pem, key_pem)) => {
-                fs::create_dir_all(req.cert_dir).await?;
-                fs::write(&cert_path, &cert_pem).await?;
-                fs::write(&key_path, &key_pem).await?;
-                info!("Issued a new ACME certificate for {:?}", req.domains);
+            Ok(pair) => Ok(pair),
+            Err(e) if cached.as_ref().is_some_and(|c| c.2 > 0) => {
+                let (cert_pem, key_pem, left) = cached.context("checked just above")?;
+                warn!(
+                    "ACME renewal failed ({e:#}); serving the cached certificate, which expires in {} days",
+                    left / DAY_SECS
+                );
                 Ok((cert_pem, key_pem))
             }
             Err(e) if req.allow_self_signed_fallback => {
@@ -316,32 +322,118 @@ impl CertificateManager {
         }
     }
 
-    /// The cached certificate and key when both files are there and the certificate is still valid.
-    async fn valid_cached(&self, cert_path: &Path, key_path: &Path) -> Option<(Vec<u8>, Vec<u8>)> {
-        if !(cert_path.exists() && key_path.exists()) {
-            return None;
-        }
+    /// The cached ACME certificate, its key and the seconds it has left (zero or less once expired). `None` when either
+    /// file is missing or unreadable, or the key does not belong to the certificate (a write cut off between the two).
+    async fn cached(&self, cert_dir: &Path) -> Option<(Vec<u8>, Vec<u8>, i64)> {
         let (cert_pem, key_pem) = self
-            .load_existing_certificate(cert_path, key_path)
+            .load_existing_certificate(
+                &cert_dir.join("acme_cert.pem"),
+                &cert_dir.join("acme_key.pem"),
+            )
             .await
             .ok()?;
-        self.is_certificate_valid(&cert_pem)
-            .unwrap_or(false)
-            .then_some((cert_pem, key_pem))
+        crate::acme_renew::certified_key(&cert_pem, &key_pem).ok()?;
+        let left = seconds_left(&cert_pem).ok()?;
+        Some((cert_pem, key_pem, left))
+    }
+
+    /// Issue a certificate and write it to `cert_dir`. `responder_may_be_taken`: the running server already answers
+    /// challenges from `handler`, so the challenge address being in use (by that server) is not an error.
+    async fn issue_and_store(
+        &self,
+        req: &AcmeRequest<'_>,
+        handler: AcmeChallengeHandler,
+        responder_may_be_taken: bool,
+    ) -> Result<(Vec<u8>, Vec<u8>)> {
+        let (cert_pem, key_pem) = self
+            .issue_certificate(req, handler, responder_may_be_taken)
+            .await?;
+        fs::create_dir_all(req.cert_dir).await?;
+        let key_path = req.cert_dir.join("acme_key.pem");
+        fs::write(req.cert_dir.join("acme_cert.pem"), &cert_pem).await?;
+        fs::write(&key_path, &key_pem).await?;
+        crate::acme_issue::restrict_to_owner(&key_path);
+        info!("Issued a new ACME certificate for {:?}", req.domains);
+        Ok((cert_pem, key_pem))
+    }
+
+    /// For a running server: a replacement certificate when the cached one is missing or inside the renewal window,
+    /// `None` when nothing is due (or the source is not ACME). `handler` is the one the server's router answers from.
+    pub(crate) async fn renew_acme_if_due(
+        &self,
+        handler: &AcmeChallengeHandler,
+    ) -> Result<Option<(Vec<u8>, Vec<u8>)>> {
+        let Some(req) = self.acme_request() else {
+            return Ok(None);
+        };
+        if self
+            .cached(req.cert_dir)
+            .await
+            .is_some_and(|c| c.2 > RENEWAL_WINDOW_SECS)
+        {
+            return Ok(None);
+        }
+        self.issue_and_store(&req, handler.clone(), true)
+            .await
+            .map(Some)
+    }
+
+    /// How long the cached ACME certificate has, for a log line.
+    pub(crate) async fn acme_days_left(&self) -> String {
+        let cached = match self.acme_request() {
+            Some(req) => self.cached(req.cert_dir).await,
+            None => None,
+        };
+        match cached {
+            Some((.., left)) if left > 0 => format!("{} days left", left / DAY_SECS),
+            Some(_) => "EXPIRED".to_string(),
+            None => "no cached ACME certificate".to_string(),
+        }
+    }
+
+    /// The request the configuration describes, when its source is ACME.
+    fn acme_request(&self) -> Option<AcmeRequest<'_>> {
+        let CertificateSource::Acme {
+            directory_url,
+            domains,
+            contact_email,
+            cert_dir,
+            cache_dir,
+            allow_self_signed_fallback,
+            challenge_bind_address,
+        } = &self.config.cert_source
+        else {
+            return None;
+        };
+        Some(AcmeRequest {
+            directory_url,
+            domains,
+            contact_email,
+            cert_dir,
+            cache_dir,
+            allow_self_signed_fallback: *allow_self_signed_fallback,
+            challenge_bind: challenge_bind_address.as_deref().unwrap_or("0.0.0.0:80"),
+        })
     }
 
     /// One issuance against the configured directory, with the public roots (a local test CA's root is only ever given
     /// to `acme_issue::issue` by a test).
-    async fn issue_certificate(&self, req: &AcmeRequest<'_>) -> Result<(Vec<u8>, Vec<u8>)> {
+    async fn issue_certificate(
+        &self,
+        req: &AcmeRequest<'_>,
+        handler: AcmeChallengeHandler,
+        responder_may_be_taken: bool,
+    ) -> Result<(Vec<u8>, Vec<u8>)> {
         crate::acme_issue::issue(
             instant_acme::Account::builder()?,
-            AcmeChallengeHandler::new(),
+            handler,
             crate::acme_issue::IssueParams {
                 directory_url: req.directory_url,
                 contact_email: req.contact_email,
                 domains: req.domains,
                 account_dir: req.cache_dir,
                 challenge_bind: req.challenge_bind,
+                responder_may_be_taken,
             },
         )
         .await
@@ -349,32 +441,7 @@ impl CertificateManager {
 
     /// Check if certificate is still valid (not expired)
     fn is_certificate_valid(&self, cert_pem: &[u8]) -> Result<bool> {
-        use x509_parser::prelude::*;
-
-        // Convert PEM to DER for parsing
-        let pem_str = std::str::from_utf8(cert_pem).context("Invalid UTF-8 in certificate PEM")?;
-        let lines: Vec<&str> = pem_str
-            .lines()
-            .filter(|line| !line.starts_with("-----"))
-            .collect();
-        let base64_str = lines.join("");
-
-        use base64::Engine;
-        let cert_der = base64::engine::general_purpose::STANDARD
-            .decode(base64_str)
-            .context("Failed to decode certificate base64")?;
-
-        let (_, cert) = parse_x509_certificate(&cert_der)
-            .map_err(|e| anyhow::anyhow!("Failed to parse certificate: {}", e))?;
-
-        let now = SystemTime::now()
-            .duration_since(SystemTime::UNIX_EPOCH)?
-            .as_secs();
-
-        let not_after = cert.validity.not_after.timestamp() as u64;
-
-        // Consider valid if more than 30 days remaining
-        Ok(not_after > now + (30 * 24 * 3600))
+        Ok(seconds_left(cert_pem)? > RENEWAL_WINDOW_SECS)
     }
 
     /// Get HTTPS bind address
@@ -714,6 +781,67 @@ mod tests {
             serial1, serial2,
             "Cached certificate should have same serial number"
         );
+    }
+
+    /// A CA answers with a CHAIN; validity is the leaf's. Six name lengths, so that the leaf block's base64 is padded in
+    /// some and not in others.
+    #[test]
+    fn a_cached_chain_is_read_the_same_whether_or_not_its_base64_is_padded() {
+        let manager = CertificateManager::new(TlsConfig::default());
+        for i in 1..=6 {
+            let name = format!("{}.test", "n".repeat(i));
+            let (mut chain, _) = manager
+                .generate_self_signed_certificate(&name, std::slice::from_ref(&name))
+                .unwrap();
+            let (issuer, _) = manager
+                .generate_self_signed_certificate("issuer.test", &["issuer.test".to_string()])
+                .unwrap();
+            chain.extend_from_slice(&issuer);
+            assert!(
+                matches!(manager.is_certificate_valid(&chain), Ok(true)),
+                "chain with a {i}-letter leaf name was not read as valid"
+            );
+        }
+    }
+
+    /// A cached ACME certificate of `days` from now, in `dir`.
+    fn seed_cached(dir: &Path, days: i64) -> Vec<u8> {
+        let key = KeyPair::generate().unwrap();
+        let mut params = CertificateParams::new(vec!["example.test".to_string()]).unwrap();
+        params.not_before = ::time::OffsetDateTime::now_utc() - ::time::Duration::days(60);
+        params.not_after = ::time::OffsetDateTime::now_utc() + ::time::Duration::days(days);
+        let cert = params.self_signed(&key).unwrap().pem().into_bytes();
+        std::fs::write(dir.join("acme_cert.pem"), &cert).unwrap();
+        std::fs::write(dir.join("acme_key.pem"), key.serialize_pem()).unwrap();
+        cert
+    }
+
+    /// The directory does not resolve, so every issuance attempted here fails: an `Err` means one WAS attempted.
+    #[tokio::test]
+    async fn renewal_is_attempted_only_inside_the_window_and_a_failure_keeps_the_files() {
+        let dir = TempDir::new().unwrap();
+        let manager = CertificateManager::new(acme_config(dir.path(), false));
+        let handler = AcmeChallengeHandler::new();
+        seed_cached(dir.path(), 31);
+        assert!(manager.renew_acme_if_due(&handler).await.unwrap().is_none());
+        let old = seed_cached(dir.path(), 29);
+        assert!(manager.renew_acme_if_due(&handler).await.is_err());
+        assert_eq!(
+            std::fs::read(dir.path().join("acme_cert.pem")).unwrap(),
+            old
+        );
+    }
+
+    /// Inside the window but not expired: a start whose renewal fails serves what it has instead of refusing. Expired:
+    /// it refuses.
+    #[tokio::test]
+    async fn a_start_with_a_failing_renewal_serves_the_unexpired_certificate_only() {
+        let dir = TempDir::new().unwrap();
+        let manager = CertificateManager::new(acme_config(dir.path(), false));
+        let due = seed_cached(dir.path(), 10);
+        assert_eq!(manager.get_server_config().await.unwrap().unwrap().0, due);
+        seed_cached(dir.path(), -1);
+        assert!(manager.get_server_config().await.is_err());
     }
 
     #[tokio::test]

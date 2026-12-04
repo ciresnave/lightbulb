@@ -43,6 +43,7 @@ pub mod test_models;
 // `///` lines here fixed three "unresolved link" errors that named no source
 // span at all. The `doc links` CI gate catches a recurrence.
 mod acme_issue; // ACME certificate issuance (HTTP-01)
+mod acme_renew; // ACME renewal and the swappable server certificate
 pub mod test_notice;
 pub mod tls; // TLS certificate management
 pub mod tools; // Tool registry with capability detection (M5.6)

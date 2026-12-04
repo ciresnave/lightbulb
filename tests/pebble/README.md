@@ -32,4 +32,4 @@ that), and on this box's self-hosted runner it runs with the rig up. Install the
 backends are present (`acme_issue::ensure_crypto_provider`).
 
 Measured 2026-12-02 (one run each, this machine): one certificate for `lightbulb-test.example`, a chain of 2 certificates, from the
-example and from the test. Not measured: renewal, more than one name, a second account, any real CA.
+example and from the test. Measured 2026-12-04: the test also issues a second certificate while another listener holds port 5002 (the renewal shape), passing. Not measured: the 12-hour renewal loop, more than one name, a second account, any real CA.
