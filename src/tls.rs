@@ -579,6 +579,31 @@ where
     ))
 }
 
+/// The routers of the two TLS listeners, `(plain HTTP, HTTPS)`. `force_https` redirects only requests that arrive over
+/// HTTP, so its layer goes on the first router alone.
+pub fn listener_apps<S>(
+    app: axum::Router<S>,
+    force_https: bool,
+    acme: Option<&AcmeChallengeHandler>,
+) -> (axum::Router<S>, axum::Router<S>)
+where
+    S: Clone + Send + Sync + 'static,
+{
+    let http = if force_https {
+        app.clone()
+            .layer(axum::middleware::from_fn(https_redirect_middleware))
+    } else {
+        app.clone()
+    };
+    match acme {
+        Some(handler) => (
+            with_acme_challenge(http, handler.clone()),
+            with_acme_challenge(app, handler.clone()),
+        ),
+        None => (http, app),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1032,6 +1057,25 @@ mod tests {
             StatusCode::PERMANENT_REDIRECT,
             "only the acme-challenge prefix is exempt"
         );
+    }
+
+    /// A request as a listener sees one over HTTP/1.1: a path-only URI.
+    async fn status_of(app: Router, path: &str) -> StatusCode {
+        let request = Request::builder().uri(path).body(Body::empty()).unwrap();
+        app.oneshot(request).await.unwrap().status()
+    }
+
+    #[tokio::test]
+    async fn force_https_redirects_only_requests_that_arrive_over_http() {
+        let routes = || Router::new().route("/test", get(handler_ok));
+        let (http, https) = super::listener_apps(routes(), true, None);
+        assert_eq!(status_of(https, "/test").await, StatusCode::OK);
+        assert_eq!(
+            status_of(http, "/test").await,
+            StatusCode::PERMANENT_REDIRECT
+        );
+        let (http, _) = super::listener_apps(routes(), false, None);
+        assert_eq!(status_of(http, "/test").await, StatusCode::OK);
     }
 
     #[tokio::test]

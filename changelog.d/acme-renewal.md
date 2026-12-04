@@ -9,3 +9,5 @@ A cached key that does not belong to the cached certificate is treated as nothin
 Verified by unit tests (a real in-memory TLS handshake before and after a swap; the renewal window; the failure paths; chains with and without padding). Against the local Pebble CA (not a public one) a second certificate was issued while another listener held the challenge port; the 12-hour loop itself has not been run against a CA. Fixed on the way: the challenge responder was aborted without being waited for, so the port could still be held when the server bound it.
 
 Added `GET /v1/lightbulb/admin/model/info` (admin-only): the default model name and, per held model, its kind, whether it can answer now, and which tier resolved its chat template.
+
+`force_https` redirects only requests that arrive over HTTP.

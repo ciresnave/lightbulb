@@ -213,14 +213,7 @@ impl ApiServer {
         let tls_server_config = cert_manager.get_server_config().await?;
 
         // Build router with all routes and middleware
-        let mut app = self.build_router();
-
-        // Add HTTPS redirect middleware if TLS is enabled and forced
-        if cert_manager.should_force_https() {
-            app = app.layer(axum::middleware::from_fn(
-                crate::tls::https_redirect_middleware,
-            ));
-        }
+        let app = self.build_router();
 
         // ACME HTTP-01: when the certificate comes from ACME, answer `/.well-known/acme-challenge/{token}` before the
         // HTTPS redirect and before authentication (the CA validates over plain HTTP). Renewal (`acme_renew`) puts its
@@ -231,12 +224,14 @@ impl ApiServer {
                 crate::tls::CertificateSource::Acme { .. }
             ))
         .then(crate::tls::AcmeChallengeHandler::new);
-        let app = match &acme_handler {
-            Some(handler) => crate::tls::with_acme_challenge(app, handler.clone()),
-            None => app,
-        };
-
-        let app = app.with_state(self.state);
+        // The redirect (TLS enabled and `force_https`) goes on the plain-HTTP router only.
+        let (http_app, https_app) = crate::tls::listener_apps(
+            app,
+            cert_manager.should_force_https(),
+            acme_handler.as_ref(),
+        );
+        let http_app = http_app.with_state(self.state.clone());
+        let https_app = https_app.with_state(self.state);
 
         if let Some((cert_pem, key_pem)) = tls_server_config {
             let https_bind_address = cert_manager.https_bind_address(&http_bind_address);
@@ -263,9 +258,6 @@ impl ApiServer {
                 https = %https_bind_address,
                 "Lightbulb API server listening"
             );
-
-            let http_app = app.clone();
-            let https_app = app;
 
             // HTTP server task.
             //
@@ -383,7 +375,8 @@ impl ApiServer {
 
             axum::serve(
                 listener,
-                app.into_make_service_with_connect_info::<SocketAddr>(),
+                // Without TLS there is no redirect and no challenge responder: the two routers are the same.
+                http_app.into_make_service_with_connect_info::<SocketAddr>(),
             )
             .await
             .map_err(|e| anyhow::anyhow!("HTTP server error: {}", e))?;
