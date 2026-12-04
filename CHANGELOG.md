@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.31.0 — **BREAKING**: Fuel 0.67.0 and hf-hub 1.0
+
+Takes Fuel 0.67.0 for every `fuel-*` dependency (was 0.60.0). The lockfile moves with it: `hf-hub` 0.5.0 to 1.0.0 (with the
+`hf-xet` crates it pulls), `unpopped-vocab` 0.66.26, the `mlmf-*` crates 0.12.3 and the Baracuda line to
+`0.1.0-alpha.246`. Fuel 0.67.0 loads `llama`-architecture GGUF attention rows in Hugging Face order (fuel#750), so such files load different weights than before.
+
+`docs/FRESH-EYES-TRIAL.md` now opens by saying the 0.30.1 trial was not fully isolated (auto-loaded workspace rules and memory index; repository URL given by the task). With it, TinyLlama (Q8_0, Q4_0, Q4_K_M) and SmolLM2-360M (Q8_0) GGUF files each answered one chat prompt correctly on CPU (one run per file; not a quality benchmark).
+
 ## 0.30.2 — docs: fresh-eyes README trial recorded; quickstart states clone, memory and timing
 
 Adds `docs/FRESH-EYES-TRIAL.md` (one agent run of the 0.30.1 README quickstart: pass, with its gaps) and fixes five gaps in the quickstart: the clone command, memory (preflight 4.80 GB, about 6.9 GiB measured), build time and disk, CPU reply time, and Windows build prerequisites; also warnings and Ctrl+C. Docs only.
