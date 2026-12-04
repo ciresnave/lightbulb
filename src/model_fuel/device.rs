@@ -245,6 +245,23 @@ pub fn enumerate() -> Vec<DeviceInfo> {
     Vec::new()
 }
 
+/// How many CUDA devices (each a NEW CUDA context in Fuel) this process has opened. Counted at the two places that call
+/// `CudaDevice::new`: the model-load device selection and the embedder. `0` on a build without `fuel-cuda`, and on a CPU
+/// run. It exists to MEASURE the "distinct contexts" the baracuda cuBLAS pool keys on (ROADMAP B18);
+/// nothing reads it in serving.
+static CUDA_DEVICES_OPENED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// Count one `CudaDevice::new` that succeeded.
+pub(crate) fn note_cuda_device_opened() {
+    CUDA_DEVICES_OPENED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// CUDA devices opened by this process so far (successful `CudaDevice::new` calls). The memory-pool
+/// handle's own context (`device_pool`) is not a device open and is not counted.
+pub fn cuda_devices_opened() -> usize {
+    CUDA_DEVICES_OPENED.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 /// The device the last successful selection chose (`"cpu"` or `"cuda:<n>"`).
 static CHOSEN: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
 
@@ -278,6 +295,7 @@ fn open(choice: Choice, selector: &Selector) -> Result<Device> {
     if let Choice::Accelerator { index, .. } = choice {
         match fuel_cuda_backend::CudaDevice::new(index as usize) {
             Ok(d) => {
+                note_cuda_device_opened();
                 tracing::info!("model_fuel: CUDA device {index} selected");
                 record_chosen(format!("cuda:{index}"));
                 // The release handle is made HERE, at selection, before any model
@@ -531,5 +549,14 @@ mod tests {
             .expect("const_f32_like: graph build");
         let y = a.matmul(&w).expect("matmul on the selected device");
         assert_eq!(y.realize_f32(), vec![2.0, 3.0]);
+    }
+
+    /// The counter the context-count harness reads: each noted open adds one (other tests in this process may also select
+    /// a device, so it asserts "at least").
+    #[test]
+    fn the_cuda_device_counter_counts_a_noted_open() {
+        let before = cuda_devices_opened();
+        note_cuda_device_opened();
+        assert!(cuda_devices_opened() > before);
     }
 }
