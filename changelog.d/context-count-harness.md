@@ -1,3 +1,0 @@
-kind: bench: context-count harness and a CUDA-contexts-opened counter
----
-Adds `model_fuel::device::cuda_devices_opened()`, a counter of CUDA devices (each a new CUDA context in Fuel) opened at the two places that call `CudaDevice::new`, and `examples/context_count_bench.rs`, which loads, serves the same greedy prompt on, and unloads (join) one model N times, printing CUDA devices opened, median TTFT and decode tok/s, and a read-only `nvidia-smi` line sampled after each cycle (`LB_SAME_ENGINE=1` is the no-reload control). ROADMAP B18 records the context counts read from the code. Nothing in serving reads the counter.
