@@ -256,7 +256,8 @@ pub(crate) fn note_cuda_device_opened() {
     CUDA_DEVICES_OPENED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
 }
 
-/// CUDA devices opened by this process so far (see [`note_cuda_device_opened`]).
+/// CUDA devices opened by this process so far (successful `CudaDevice::new` calls). The memory-pool
+/// handle's own context (`device_pool`) is not a device open and is not counted.
 pub fn cuda_devices_opened() -> usize {
     CUDA_DEVICES_OPENED.load(std::sync::atomic::Ordering::Relaxed)
 }

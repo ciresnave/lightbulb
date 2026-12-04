@@ -5,8 +5,10 @@
 //! loader's device and the serving driver's). baracuda's cuBLAS handle pool is keyed by context and holds a fixed number
 //! of slots, so the number of contexts a process has used may matter for latency. This harness loads the model, serves the
 //! SAME greedy prompt a few times, drops the runner (the unload), and repeats for `LB_CYCLES` cycles. Per cycle it prints
-//! the contexts opened so far (`device::cuda_devices_opened`, Lightbulb's own counter) and the median TTFT and decode
-//! tok/s of the repeats, plus a read-only `nvidia-smi` line (SM clock, temperature, power). What the numbers show is read
+//! the CUDA devices opened so far (`device::cuda_devices_opened`, Lightbulb's own counter; the memory-pool handle's one
+//! process-wide context is not in it) and the median TTFT and decode
+//! tok/s of the repeats, plus a read-only `nvidia-smi` line per GPU (index, SM clock, temperature, power), sampled AFTER the timed batch, so it
+//! is not the state during the requests. What the numbers show is read
 //! from the output; the harness asserts nothing about them.
 //!
 //! `LB_SAME_ENGINE=1` is the control: ONE load, then the same timed batches on the same engine with no reload.
@@ -24,8 +26,9 @@
 //! ```
 //!
 //! Knobs (env): `LB_GGUF` (required), `LB_CYCLES` (6), `LB_REPEATS` (3 timed requests per cycle), `LB_MAX_NEW` (48),
-//! `LB_PROMPT_PARAS` (2), `LB_CTX` (512), `LB_UNLOAD_WAIT_S` (0). A device that is not CUDA makes the run say so and stop:
-//! the CPU has no contexts to count.
+//! `LB_PROMPT_PARAS` (2), `LB_CTX` (512), `LB_BATCH` (2, the serving batch size the KV budget is sized for; requests are
+//! sent one at a time, so 1 fits a tighter GPU), `LB_UNLOAD_WAIT_S` (0). `LB_CYCLES`, `LB_REPEATS` and `LB_MAX_NEW` must
+//! be at least 1. A device that is not CUDA stops the run after the first warm-up request, with nothing timed.
 
 use lightbulb::engine::model_runner::{
     EngineOptions, InferenceJob, ModelRunner, ResponseMode, StreamItem,
@@ -45,6 +48,21 @@ fn env_usize(key: &str, default: usize) -> usize {
         Ok(v) => v
             .parse()
             .unwrap_or_else(|_| panic!("{key}={v:?} is not a non-negative integer")),
+    }
+}
+
+fn env_positive(key: &str, default: usize) -> usize {
+    let n = env_usize(key, default);
+    assert!(n > 0, "{key} must be at least 1");
+    n
+}
+
+/// Stop (exit 0) unless the load that just served a request chose a CUDA device.
+fn require_cuda() {
+    let device = lightbulb::model_fuel::device::chosen().unwrap_or_else(|| "none".into());
+    if !device.starts_with("cuda") {
+        println!("device is {device}, not CUDA: stopping (nothing measured).");
+        std::process::exit(0);
     }
 }
 
@@ -69,7 +87,7 @@ fn start_runner(path: &str, ctx: usize) -> (Sender, std::thread::JoinHandle<()>)
     let stats = Arc::new(Mutex::new(lightbulb::cache::PrefixCacheStats::default()));
     let (tx, _ctrl, handle) = ModelRunner::start_with_handle(
         path,
-        2,
+        env_positive("LB_BATCH", 2),
         ctx,
         Some("f32".into()),
         16,
@@ -117,7 +135,7 @@ fn one_request(tx: &Sender, text: &str, max_new: usize) -> (Timed, String) {
             Err(e) => panic!("request failed: {e:#}"),
         }
     }
-    let first = first.expect("no token streamed");
+    let first = first.expect("the completion streamed no token (EOS first?): nothing to time");
     let tail = first.elapsed().as_secs_f64();
     let timed = Timed {
         ttft: first - at,
@@ -159,6 +177,7 @@ fn run_cycle(
     // A warm-up is NOT discarded: the first request after a load is the one a user would see, but its kernels may still be
     // compiling, so it is run and not timed, then `repeats` timed requests follow.
     let _ = one_request(&tx, text, max_new.min(8));
+    require_cuda();
     let opened_after_load = lightbulb::model_fuel::device::cuda_devices_opened();
     let row = measure(&tx, text, repeats, max_new, reference, opened_after_load);
     drop(tx);
@@ -193,12 +212,12 @@ fn measure(
     }
 }
 
-/// A read-only `nvidia-smi` query (SM clock MHz, temperature C, power W), or why there is none. Printed per cycle so a
-/// thermal or power throttle shows next to the latency it would explain.
+/// A read-only `nvidia-smi` query (index, SM clock MHz, temperature C, power W), one line per GPU, or why there is none.
+/// Sampled after a timed batch, so it shows the state the batch left, not the state during it.
 fn gpu_state() -> String {
     let out = std::process::Command::new("nvidia-smi")
         .args([
-            "--query-gpu=clocks.sm,temperature.gpu,power.draw",
+            "--query-gpu=index,clocks.sm,temperature.gpu,power.draw",
             "--format=csv,noheader",
         ])
         .output();
@@ -221,18 +240,19 @@ fn same_engine(
 ) {
     let (tx, handle) = start_runner(path, ctx);
     let _ = one_request(&tx, text, max_new.min(8));
+    require_cuda();
     for batch in 0..batches {
         let opened = lightbulb::model_fuel::device::cuda_devices_opened();
         let row = measure(&tx, text, repeats, max_new, reference, opened);
         println!(
-            "  batch {batch}: device {}, contexts opened so far {}, TTFT {:.1} ms, decode {:.2} tok/s, text identical: {}",
+            "  batch {batch}: device {}, CUDA devices opened so far {}, TTFT {:.1} ms, decode {:.2} tok/s, text identical: {}",
             lightbulb::model_fuel::device::chosen().unwrap_or_else(|| "none".into()),
             row.opened_after_load,
             row.ttft_ms,
             row.decode_tps,
             row.same_text
         );
-        println!("    gpu (sm MHz, C, W): {}", gpu_state());
+        println!("    gpu after batch (index, sm MHz, C, W): {}", gpu_state());
     }
     drop(tx);
     handle.join().expect("the engine thread panicked");
@@ -240,9 +260,9 @@ fn same_engine(
 
 fn main() {
     let path = std::env::var("LB_GGUF").expect("set LB_GGUF to a .gguf file");
-    let cycles = env_usize("LB_CYCLES", 6);
-    let repeats = env_usize("LB_REPEATS", 3);
-    let max_new = env_usize("LB_MAX_NEW", 48);
+    let cycles = env_positive("LB_CYCLES", 6);
+    let repeats = env_positive("LB_REPEATS", 3);
+    let max_new = env_positive("LB_MAX_NEW", 48);
     let ctx = env_usize("LB_CTX", 512);
     let wait = Duration::from_secs(env_usize("LB_UNLOAD_WAIT_S", 0) as u64);
     let text = prompt(env_usize("LB_PROMPT_PARAS", 2));
@@ -259,23 +279,17 @@ fn main() {
         let row = run_cycle(&path, &text, ctx, repeats, max_new, &mut reference);
         let device = lightbulb::model_fuel::device::chosen().unwrap_or_else(|| "none".into());
         println!(
-            "  cycle {cycle}: device {device}, contexts opened so far {}, TTFT {:.1} ms, decode {:.2} tok/s, text identical to cycle 0: {}",
+            "  cycle {cycle}: device {device}, CUDA devices opened so far {}, TTFT {:.1} ms, decode {:.2} tok/s, text identical to cycle 0: {}",
             row.opened_after_load, row.ttft_ms, row.decode_tps, row.same_text
         );
-        println!("    gpu (sm MHz, C, W): {}", gpu_state());
-        if !device.starts_with("cuda") {
-            println!(
-                "device is {device}, not CUDA: there are no CUDA contexts to count; stopping (nothing measured)."
-            );
-            return;
-        }
+        println!("    gpu after batch (index, sm MHz, C, W): {}", gpu_state());
         rows.push(row);
         std::thread::sleep(wait);
     }
     println!("baracuda pool occupancy: not exposed (no read-only call yet)");
     let (a, b) = (rows.first().unwrap(), rows.last().unwrap());
     println!(
-        "first -> last cycle: contexts {} -> {}, TTFT {:.1} -> {:.1} ms, decode {:.2} -> {:.2} tok/s (N = {cycles})",
+        "first -> last cycle: CUDA devices opened {} -> {}, TTFT {:.1} -> {:.1} ms, decode {:.2} -> {:.2} tok/s (N = {cycles})",
         a.opened_after_load, b.opened_after_load, a.ttft_ms, b.ttft_ms, a.decode_tps, b.decode_tps
     );
 }
