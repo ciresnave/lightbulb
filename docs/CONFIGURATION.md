@@ -31,7 +31,7 @@ device selectors refuse to start.
 | `LIGHTBULB_RATE_LIMIT_PER_MINUTE` | `60` | Per-API-key request rate limit. |
 | `LIGHTBULB_MAX_AUTH_ATTEMPTS_PER_MINUTE_PER_IP` | `300` | Pre-auth flood limiter, every attempt counts. |
 | `LIGHTBULB_MAX_AUTH_FAILURES_PER_MINUTE_PER_IP` | `10` | Strict brute-force limiter, failed attempts only. |
-| `LIGHTBULB_TRUSTED_PROXIES` | empty | Comma-separated peer IPs allowed to supply `X-Forwarded-For` to the limiters. An entry that is not an IP is dropped, not an error. Empty means the header is never trusted. |
+| `LIGHTBULB_TRUSTED_PROXIES` | empty | Comma-separated peer IPs allowed to supply `X-Forwarded-For` to the limiters. An entry that is not an IP is dropped, not an error. Empty means the header is never trusted. With `force_https`, `X-Forwarded-Proto` is believed from these peers and from loopback only. |
 | `LIGHTBULB_JWT_SECRET` | unset | Reserved. Nothing in the crate signs or verifies a JWT with it today. There is deliberately no default. |
 | `SECURITY_ALERT_EMAIL` | unset | Reserved. Setting it does not mean alert delivery is implemented. |
 | `LIGHTBULB_AUDIT_RETENTION_DAYS` | unset (keep all) | Deletes `audit_logs` rows older than N days, once an hour. Whole number of at least 1; `0` or a non-number **refuses to start**. Needs PostgreSQL. |

@@ -306,8 +306,9 @@ address from `bind_address` (`:8080` becomes `:8443`).
 - With `force_https: false` (the default) the HTTP port serves the whole API in
   plain text as well.
 - `force_https: true` redirects only requests that arrive over HTTP: they get
-  `308 Permanent Redirect` (unless they carry `X-Forwarded-Proto: https`). For
-  an HTTP/1.1 request the redirect target is `https://localhost/<path>`.
+  `308 Permanent Redirect` to the host the request named, on the HTTPS port.
+  `X-Forwarded-Proto: https` skips the redirect only when the peer is loopback
+  or listed in `trusted_proxies`.
 
 ### Testing it
 

@@ -179,6 +179,7 @@ pub struct ApiConfig {
     /// IP, letting one noisy client lock out everyone (security audit
     /// item 3). Set this to the reverse proxy's own address(es), never to
     /// a client-controlled value.
+    /// With `force_https`, these (and loopback) are also the only peers whose `X-Forwarded-Proto` is believed.
     pub trusted_proxies: Vec<std::net::IpAddr>,
 
     /// Requests per minute a single client IP may make before the pre-auth

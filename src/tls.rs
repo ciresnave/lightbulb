@@ -472,9 +472,63 @@ impl CertificateManager {
     }
 }
 
+/// What the redirect needs from the server, put on each plain-HTTP request.
+#[derive(Clone)]
+pub(crate) struct RedirectSettings {
+    /// The proxy addresses whose `X-Forwarded-Proto` is believed, beside loopback.
+    pub trusted_proxies: std::sync::Arc<[std::net::IpAddr]>,
+    /// The port the HTTPS listener is on.
+    pub https_port: u16,
+}
+
+/// The `https://` URL for `request`: the host it asked for, on the HTTPS port. `None` when it names no usable host.
+fn https_target(request: &axum::extract::Request) -> Option<String> {
+    let uri = request.uri();
+    let named = match uri.authority() {
+        Some(authority) => authority.as_str(),
+        None => request.headers().get("host")?.to_str().ok()?,
+    };
+    if named.contains('@') {
+        return None;
+    }
+    let authority: axum::http::uri::Authority = named.parse().ok()?;
+    let host = authority.host();
+    if host.is_empty() {
+        return None;
+    }
+    let port = request
+        .extensions()
+        .get::<RedirectSettings>()
+        .map_or(443, |s| s.https_port);
+    let port = if port == 443 {
+        String::new()
+    } else {
+        format!(":{port}")
+    };
+    let path = uri.path_and_query().map_or("/", |pq| pq.as_str());
+    Some(format!("https://{host}{port}{path}"))
+}
+
+/// Whether the request's peer is loopback or a listed proxy. `false` when the server did not record the peer.
+fn from_trusted_peer(request: &axum::extract::Request) -> bool {
+    let extensions = request.extensions();
+    let Some(peer) = extensions.get::<axum::extract::ConnectInfo<std::net::SocketAddr>>() else {
+        return false;
+    };
+    let ip = peer.0.ip().to_canonical();
+    ip.is_loopback()
+        || extensions
+            .get::<RedirectSettings>()
+            .is_some_and(|s| s.trusted_proxies.iter().any(|p| p.to_canonical() == ip))
+}
+
 /// HTTPS redirect middleware
 ///
-/// For an HTTP/1.1 request the redirect target is `https://localhost/<path>`.
+/// `X-Forwarded-Proto: https` lets a request through only when its peer is loopback or a listed proxy; the peer is read
+/// from `ConnectInfo<SocketAddr>`, so a router served without it redirects such requests too.
+///
+/// The redirect target is the host the request named, on the HTTPS listener's port (443 when the server did not record
+/// it). A request that names no usable host gets `400 Bad Request`.
 pub async fn https_redirect_middleware(
     request: axum::extract::Request,
     next: axum::middleware::Next,
@@ -486,22 +540,20 @@ pub async fn https_redirect_middleware(
         return next.run(request).await;
     }
 
-    // Check for X-Forwarded-Proto header (reverse proxy)
-    if let Some(proto) = request.headers().get("x-forwarded-proto") {
-        if proto == "https" {
-            return next.run(request).await;
-        }
+    // A trusted reverse proxy says the client reached it over HTTPS.
+    if from_trusted_peer(&request)
+        && request
+            .headers()
+            .get("x-forwarded-proto")
+            .is_some_and(|proto| proto == "https")
+    {
+        return next.run(request).await;
     }
 
-    // Redirect to HTTPS
-    let uri = request.uri();
-    let https_uri = format!(
-        "https://{}{}",
-        uri.authority().map(|a| a.as_str()).unwrap_or("localhost"),
-        uri.path_and_query().map(|pq| pq.as_str()).unwrap_or("/")
-    );
-
-    Redirect::permanent(&https_uri).into_response()
+    match https_target(&request) {
+        Some(target) => Redirect::permanent(&target).into_response(),
+        None => axum::http::StatusCode::BAD_REQUEST.into_response(),
+    }
 }
 
 /// ACME HTTP-01 Challenge Handler
@@ -591,6 +643,8 @@ where
 pub fn listener_apps<S>(
     app: axum::Router<S>,
     force_https: bool,
+    trusted_proxies: &[std::net::IpAddr],
+    https_port: u16,
     acme: Option<&AcmeChallengeHandler>,
 ) -> (axum::Router<S>, axum::Router<S>)
 where
@@ -599,6 +653,10 @@ where
     let http = if force_https {
         app.clone()
             .layer(axum::middleware::from_fn(https_redirect_middleware))
+            .layer(axum::Extension(RedirectSettings {
+                trusted_proxies: trusted_proxies.into(),
+                https_port,
+            }))
     } else {
         app.clone()
     };
@@ -614,6 +672,7 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+    use axum::extract::ConnectInfo;
     use tempfile::TempDir;
     use x509_parser::prelude::*;
 
@@ -1069,21 +1128,73 @@ mod tests {
 
     /// A request as a listener sees one over HTTP/1.1: a path-only URI.
     async fn status_of(app: Router, path: &str) -> StatusCode {
-        let request = Request::builder().uri(path).body(Body::empty()).unwrap();
+        let request = Request::builder()
+            .uri(path)
+            .header("host", "example.test")
+            .body(Body::empty())
+            .unwrap();
         app.oneshot(request).await.unwrap().status()
     }
 
     #[tokio::test]
     async fn force_https_redirects_only_requests_that_arrive_over_http() {
         let routes = || Router::new().route("/test", get(handler_ok));
-        let (http, https) = super::listener_apps(routes(), true, None);
+        let (http, https) = super::listener_apps(routes(), true, &[], 8443, None);
         assert_eq!(status_of(https, "/test").await, StatusCode::OK);
         assert_eq!(
             status_of(http, "/test").await,
             StatusCode::PERMANENT_REDIRECT
         );
-        let (http, _) = super::listener_apps(routes(), false, None);
+        let (http, _) = super::listener_apps(routes(), false, &[], 8443, None);
         assert_eq!(status_of(http, "/test").await, StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn the_listener_apps_are_given_the_listed_proxies() {
+        let listed = ["203.0.113.7".parse().unwrap()];
+        let routes = Router::new().route("/test", get(handler_ok));
+        let (http, _) = super::listener_apps(routes, true, &listed, 8443, None);
+        let mut request = Request::builder()
+            .uri("/test")
+            .header("x-forwarded-proto", "https")
+            .body(Body::empty())
+            .unwrap();
+        let peer = std::net::SocketAddr::from(([203, 0, 113, 7], 4000));
+        request.extensions_mut().insert(ConnectInfo(peer));
+        assert_eq!(
+            http.oneshot(request).await.unwrap().status(),
+            StatusCode::OK
+        );
+    }
+
+    #[tokio::test]
+    async fn the_redirect_names_the_requested_host_and_the_https_port() {
+        for (https_port, host, expected) in [
+            (
+                8443,
+                "example.test:8080",
+                Some("https://example.test:8443/a?b=1"),
+            ),
+            (443, "example.test", Some("https://example.test/a?b=1")),
+            (8443, "[::1]:8080", Some("https://[::1]:8443/a?b=1")),
+            (8443, "someone@example.test", None),
+            (8443, "", None),
+        ] {
+            let routes = Router::new().route("/a", get(handler_ok));
+            let (http, _) = super::listener_apps(routes, true, &[], https_port, None);
+            let mut request = Request::builder().uri("/a?b=1");
+            if !host.is_empty() {
+                request = request.header("host", host);
+            }
+            let response = http
+                .oneshot(request.body(Body::empty()).unwrap())
+                .await
+                .unwrap();
+            match expected {
+                Some(target) => assert_eq!(response.headers()["location"], target, "{host}"),
+                None => assert_eq!(response.status(), StatusCode::BAD_REQUEST, "{host}"),
+            }
+        }
     }
 
     #[tokio::test]
@@ -1111,6 +1222,10 @@ mod tests {
         let request = Request::builder()
             .uri("http://example.com/test")
             .header("x-forwarded-proto", "https")
+            .extension(ConnectInfo(std::net::SocketAddr::from((
+                [127, 0, 0, 1],
+                4000,
+            ))))
             .body(Body::empty())
             .unwrap();
 
@@ -1118,6 +1233,48 @@ mod tests {
 
         // Should pass through because X-Forwarded-Proto indicates HTTPS
         assert_eq!(response.status(), StatusCode::OK);
+    }
+
+    /// The status of a plain-HTTP request from `peer` that says it was forwarded from HTTPS.
+    async fn forwarded_from(peer: &str, listed: &[std::net::IpAddr]) -> StatusCode {
+        let app = Router::new()
+            .route("/test", get(handler))
+            .layer(middleware::from_fn(super::https_redirect_middleware))
+            .layer(axum::Extension(super::RedirectSettings {
+                trusted_proxies: listed.into(),
+                https_port: 443,
+            }));
+        let mut request = Request::builder()
+            .uri("/test")
+            .header("host", "example.test")
+            .header("x-forwarded-proto", "https")
+            .body(Body::empty())
+            .unwrap();
+        let peer: std::net::SocketAddr = peer.parse().unwrap();
+        request.extensions_mut().insert(ConnectInfo(peer));
+        app.oneshot(request).await.unwrap().status()
+    }
+
+    #[tokio::test]
+    async fn the_forwarded_protocol_header_counts_only_from_loopback_or_a_listed_proxy() {
+        let listed = ["203.0.113.7".parse().unwrap()];
+        assert_eq!(
+            forwarded_from("198.51.100.1:4000", &listed).await,
+            StatusCode::PERMANENT_REDIRECT
+        );
+        for peer in [
+            "127.0.0.1:4000",
+            "[::1]:4000",
+            "[::ffff:127.0.0.1]:4000",
+            "203.0.113.7:4000",
+            "[::ffff:203.0.113.7]:4000",
+        ] {
+            assert_eq!(
+                forwarded_from(peer, &listed).await,
+                StatusCode::OK,
+                "{peer}"
+            );
+        }
     }
 
     #[tokio::test]
