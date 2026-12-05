@@ -81,19 +81,64 @@ async fn create_account(
         .create(&new_account, params.directory_url.to_string(), None)
         .await?;
     std::fs::create_dir_all(params.account_dir)?;
-    std::fs::write(file, serde_json::to_vec_pretty(&credentials)?)?;
-    restrict_to_owner(file);
+    write_owner_only(file, &serde_json::to_vec_pretty(&credentials)?)?;
     Ok(account)
 }
 
 #[cfg(unix)]
-pub(crate) fn restrict_to_owner(path: &Path) {
+pub(crate) fn restrict_to_owner(path: &Path) -> std::io::Result<()> {
     use std::os::unix::fs::PermissionsExt;
-    let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600));
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))
 }
 
 #[cfg(not(unix))]
-pub(crate) fn restrict_to_owner(_path: &Path) {}
+pub(crate) fn restrict_to_owner(_path: &Path) -> std::io::Result<()> {
+    Ok(())
+}
+
+/// Write `bytes` to `path`, which is owner-only on Unix from the moment it exists.
+pub(crate) fn write_owner_only(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    let mut file = options.open(path)?;
+    // A file left from an earlier write keeps its old mode.
+    restrict_to_owner(path)?;
+    file.write_all(bytes)?;
+    file.sync_all()
+}
+
+/// A task that is aborted when this is dropped.
+pub(crate) struct AbortOnDrop(pub tokio::task::JoinHandle<()>);
+
+impl Drop for AbortOnDrop {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
+/// The challenge tokens one order put into `handler`; removed when this is dropped, however the order ended.
+struct OrderTokens<'a> {
+    handler: &'a AcmeChallengeHandler,
+    tokens: Vec<String>,
+}
+
+impl OrderTokens<'_> {
+    fn add(&mut self, token: String, key_authorization: String) {
+        self.handler.add_challenge(token.clone(), key_authorization);
+        self.tokens.push(token);
+    }
+}
+
+impl Drop for OrderTokens<'_> {
+    fn drop(&mut self) {
+        for token in &self.tokens {
+            self.handler.remove_challenge(token);
+        }
+    }
+}
 
 /// Run the plain-HTTP challenge responder on `bind` until the returned task is aborted.
 async fn start_responder(
@@ -117,15 +162,15 @@ pub(crate) async fn issue(
 ) -> Result<(Vec<u8>, Vec<u8>)> {
     ensure_crypto_provider();
     let responder = match start_responder(params.challenge_bind, handler.clone()).await {
-        Ok(task) => Some(task),
+        Ok(task) => Some(AbortOnDrop(task)),
         Err(e) if params.responder_may_be_taken && address_in_use(&e) => None,
         Err(e) => return Err(e),
     };
     let result = run_order(builder, &handler, &params).await;
-    if let Some(task) = responder {
-        task.abort();
+    if let Some(mut task) = responder {
+        task.0.abort();
         // Wait for it: the listener is only closed once the task is gone, and the caller may bind the address next.
-        let _ = task.await;
+        let _ = (&mut task.0).await;
     }
     result
 }
@@ -147,11 +192,13 @@ async fn run_order(
         .map(|d| Identifier::Dns(d.clone()))
         .collect();
     let mut order = account.new_order(&NewOrder::new(&identifiers)).await?;
-    let tokens = answer_challenges(&mut order, handler).await?;
+    let mut tokens = OrderTokens {
+        handler,
+        tokens: Vec::new(),
+    };
+    answer_challenges(&mut order, &mut tokens).await?;
     let status = order.poll_ready(&RetryPolicy::default()).await?;
-    for token in &tokens {
-        handler.remove_challenge(token);
-    }
+    drop(tokens);
     anyhow::ensure!(
         status == OrderStatus::Ready,
         "the order ended {status:?}, not ready"
@@ -161,12 +208,8 @@ async fn run_order(
     Ok((chain_pem.into_bytes(), key_pem.into_bytes()))
 }
 
-/// Put each pending authorization's HTTP-01 token into the responder and tell the CA it is ready. Returns the tokens.
-async fn answer_challenges(
-    order: &mut Order,
-    handler: &AcmeChallengeHandler,
-) -> Result<Vec<String>> {
-    let mut tokens = Vec::new();
+/// Put each pending authorization's HTTP-01 token into the responder and tell the CA it is ready.
+async fn answer_challenges(order: &mut Order, tokens: &mut OrderTokens<'_>) -> Result<()> {
     let mut authorizations = order.authorizations();
     while let Some(result) = authorizations.next().await {
         let mut authz = result?;
@@ -177,14 +220,10 @@ async fn answer_challenges(
             .challenge(ChallengeType::Http01)
             .ok_or_else(|| anyhow::anyhow!("the CA offered no http-01 challenge for a name"))?;
         let token = challenge.token.clone();
-        handler.add_challenge(
-            token.clone(),
-            challenge.key_authorization().as_str().to_string(),
-        );
-        tokens.push(token);
+        tokens.add(token, challenge.key_authorization().as_str().to_string());
         challenge.set_ready().await?;
     }
-    Ok(tokens)
+    Ok(())
 }
 
 #[cfg(test)]
@@ -196,6 +235,19 @@ mod tests {
     fn loopback(url: &str) -> bool {
         url.strip_prefix("https://")
             .is_some_and(|rest| rest.starts_with("localhost:") || rest.starts_with("127.0.0.1:"))
+    }
+
+    #[test]
+    fn an_orders_tokens_are_removed_when_it_ends_however_it_ends() {
+        let handler = AcmeChallengeHandler::new();
+        let mut tokens = OrderTokens {
+            handler: &handler,
+            tokens: Vec::new(),
+        };
+        tokens.add("t".to_string(), "k".to_string());
+        assert!(handler.get_challenge("t").is_some());
+        drop(tokens);
+        assert!(handler.get_challenge("t").is_none());
     }
 
     #[tokio::test]

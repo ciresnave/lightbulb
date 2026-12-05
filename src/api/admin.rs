@@ -476,8 +476,8 @@ pub struct ModelInfo {
     pub name: String,
     /// `"chat"` or `"embedding"`.
     pub kind: &'static str,
-    /// Whether a request can be answered now: an embedding encoder is held, or a runner thread was started and has not
-    /// exited.
+    /// Whether the model takes requests: an embedding encoder is held, or a runner thread was started and has not
+    /// exited (it may still be loading).
     pub ready: bool,
     /// Which tier resolved the chat template (`"TokenizerConfig"`, `"Registry"`, ...), or `null` when there is none and
     /// prompts use the plain `role: content` join.
@@ -492,8 +492,8 @@ async fn model_info(State(state): State<AppState>) -> impl IntoResponse {
         .filter_map(|name| {
             let entry = state.models.get(&name)?;
             let embedding = entry.embedding.is_some();
-            let ready =
-                embedding || (entry.inference_tx.is_some() && !state.models.runner_exited(&name));
+            // The same snapshot of the entry throughout.
+            let ready = embedding || (entry.inference_tx.is_some() && !entry.runner_exited());
             Some(ModelInfo {
                 kind: if embedding { "embedding" } else { "chat" },
                 ready,

@@ -20,6 +20,9 @@ const CHECK_EVERY: Duration = Duration::from_secs(12 * 3600);
 /// How soon a failed renewal is tried again.
 const RETRY_AFTER: Duration = Duration::from_secs(3600);
 
+/// The longest one renewal attempt may take.
+const ATTEMPT_LIMIT: Duration = Duration::from_secs(600);
+
 /// A certificate chain and its key as rustls wants them; refuses a key that does not belong to the certificate.
 pub(crate) fn certified_key(cert_pem: &[u8], key_pem: &[u8]) -> Result<CertifiedKey> {
     crate::acme_issue::ensure_crypto_provider();
@@ -43,10 +46,13 @@ impl SwappableCert {
         Self(RwLock::new(Arc::new(key)))
     }
 
-    /// Serve `key` from the next handshake on.
-    pub(crate) fn swap(&self, key: CertifiedKey) {
+    /// Serve `key` from the next handshake on. `false` when its chain is the one already served.
+    pub(crate) fn swap(&self, key: CertifiedKey) -> bool {
         // A poisoned lock still holds a whole `Arc`: there is no half-written state to refuse.
-        *self.0.write().unwrap_or_else(|e| e.into_inner()) = Arc::new(key);
+        let mut served = self.0.write().unwrap_or_else(|e| e.into_inner());
+        let changed = served.cert != key.cert;
+        *served = Arc::new(key);
+        changed
     }
 
     fn current(&self) -> Arc<CertifiedKey> {
@@ -66,14 +72,15 @@ async fn renew_once(
     handler: &AcmeChallengeHandler,
     serving: &SwappableCert,
 ) -> Duration {
-    let renewed = manager
-        .renew_acme_if_due(handler)
+    let renewed = tokio::time::timeout(ATTEMPT_LIMIT, manager.renew_acme_if_due(handler))
         .await
+        .unwrap_or_else(|_| Err(anyhow::anyhow!("the attempt did not finish in time")))
         .and_then(|new| new.map(|(c, k)| certified_key(&c, &k)).transpose());
     match renewed {
         Ok(Some(key)) => {
-            serving.swap(key);
-            tracing::info!("Renewed ACME certificate is now being served");
+            if serving.swap(key) {
+                tracing::info!("A replacement ACME certificate is now being served");
+            }
             CHECK_EVERY
         }
         Ok(None) => CHECK_EVERY,
@@ -155,7 +162,8 @@ mod tests {
         );
         let trusted: [&[u8]; 2] = [&old_cert, &new_cert];
         assert_eq!(shown(config.clone(), &trusted).await, der(&old_cert));
-        serving.swap(certified_key(&new_cert, &new_key).unwrap());
+        assert!(serving.swap(certified_key(&new_cert, &new_key).unwrap()));
+        assert!(!serving.swap(certified_key(&new_cert, &new_key).unwrap()));
         assert_eq!(shown(config, &trusted).await, der(&new_cert));
     }
 

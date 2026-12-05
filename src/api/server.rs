@@ -346,13 +346,14 @@ impl ApiServer {
             });
 
             // Started after both listeners are bound: a challenge address they hold is then answered by `http_app`.
-            if let Some(handler) = acme_handler {
-                tokio::spawn(crate::acme_renew::renew_forever(
+            // Held until `serve` returns, which stops the task.
+            let _renewal = acme_handler.map(|handler| {
+                crate::acme_issue::AbortOnDrop(tokio::spawn(crate::acme_renew::renew_forever(
                     cert_manager,
                     handler,
                     serving,
-                ));
-            }
+                )))
+            });
 
             // Wait for either server to fail (they both run indefinitely)
             tokio::select! {

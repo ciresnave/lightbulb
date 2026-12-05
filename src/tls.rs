@@ -333,6 +333,9 @@ impl CertificateManager {
             .await
             .ok()?;
         crate::acme_renew::certified_key(&cert_pem, &key_pem).ok()?;
+        if let Err(e) = crate::acme_issue::restrict_to_owner(&cert_dir.join("acme_key.pem")) {
+            warn!("Could not make the cached ACME key owner-only: {e}");
+        }
         let left = seconds_left(&cert_pem).ok()?;
         Some((cert_pem, key_pem, left))
     }
@@ -349,16 +352,20 @@ impl CertificateManager {
             .issue_certificate(req, handler, responder_may_be_taken)
             .await?;
         fs::create_dir_all(req.cert_dir).await?;
-        let key_path = req.cert_dir.join("acme_key.pem");
-        fs::write(req.cert_dir.join("acme_cert.pem"), &cert_pem).await?;
-        fs::write(&key_path, &key_pem).await?;
-        crate::acme_issue::restrict_to_owner(&key_path);
+        // Both are written in full before either replaces the cached one.
+        let cert_new = req.cert_dir.join("acme_cert.pem.new");
+        let key_new = req.cert_dir.join("acme_key.pem.new");
+        fs::write(&cert_new, &cert_pem).await?;
+        crate::acme_issue::write_owner_only(&key_new, &key_pem)?;
+        fs::rename(&key_new, req.cert_dir.join("acme_key.pem")).await?;
+        fs::rename(&cert_new, req.cert_dir.join("acme_cert.pem")).await?;
         info!("Issued a new ACME certificate for {:?}", req.domains);
         Ok((cert_pem, key_pem))
     }
 
-    /// For a running server: a replacement certificate when the cached one is missing or inside the renewal window,
-    /// `None` when nothing is due (or the source is not ACME). `handler` is the one the server's router answers from.
+    /// For a running server: the certificate it should be serving. That is the cached one while it is outside the renewal
+    /// window (another process sharing `cert_dir` may have replaced it), else a newly issued one. `None` when the source
+    /// is not ACME. `handler` is the one the server's router answers from.
     pub(crate) async fn renew_acme_if_due(
         &self,
         handler: &AcmeChallengeHandler,
@@ -366,12 +373,10 @@ impl CertificateManager {
         let Some(req) = self.acme_request() else {
             return Ok(None);
         };
-        if self
-            .cached(req.cert_dir)
-            .await
-            .is_some_and(|c| c.2 > RENEWAL_WINDOW_SECS)
+        if let Some((cert_pem, key_pem, left)) = self.cached(req.cert_dir).await
+            && left > RENEWAL_WINDOW_SECS
         {
-            return Ok(None);
+            return Ok(Some((cert_pem, key_pem)));
         }
         self.issue_and_store(&req, handler.clone(), true)
             .await
@@ -849,8 +854,9 @@ mod tests {
         let dir = TempDir::new().unwrap();
         let manager = CertificateManager::new(acme_config(dir.path(), false));
         let handler = AcmeChallengeHandler::new();
-        seed_cached(dir.path(), 31);
-        assert!(manager.renew_acme_if_due(&handler).await.unwrap().is_none());
+        let fresh = seed_cached(dir.path(), 31);
+        let kept = manager.renew_acme_if_due(&handler).await.unwrap();
+        assert_eq!(kept.unwrap().0, fresh);
         let old = seed_cached(dir.path(), 29);
         assert!(manager.renew_acme_if_due(&handler).await.is_err());
         assert_eq!(

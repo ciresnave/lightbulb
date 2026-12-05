@@ -1,6 +1,6 @@
 kind: ACME renewal while running; admin model/info
 ---
-A server with an ACME source now checks its certificate every 12 hours and replaces one with 30 days or less left without a restart: the TLS config takes its certificate from a swappable resolver, and the challenge tokens go into the handler the server's own router answers from (a challenge address the server already holds is not an error). A failed renewal is logged at ERROR, retried hourly, and the current certificate stays in service; a start whose renewal fails serves the cached certificate while it is unexpired, where it used to refuse.
+A server with an ACME source now checks its certificate every 12 hours and replaces one with 30 days or less left without a restart: the TLS config takes its certificate from a swappable resolver, and the challenge tokens go into the handler the server's own router answers from (a challenge address the server already holds is not an error). An attempt is limited to 10 minutes, a certificate another process wrote to the same directory is picked up at the next check, and the task stops when the server does. A failed renewal is logged at ERROR, retried hourly, and the current certificate stays in service; a start whose renewal fails serves the cached certificate while it is unexpired, where it used to refuse.
 
 A cached certificate chain is read the same way whether or not its base64 is padded.
 
