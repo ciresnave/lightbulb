@@ -361,15 +361,15 @@ dependencies = [
 
 [[package]]
 name = "baracuda-build"
-version = "0.1.0-alpha.246"
+version = "0.1.0-alpha.250"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c0013d55b7f37d165df67c362773a620beed1518bab0bbc40ae92ecfe1804c8f"
+checksum = "233ce35987508b6568c75fcb0d735bb830e6131a764cf0a2001193cae80b4307"
 
 [[package]]
 name = "baracuda-core"
-version = "0.1.0-alpha.246"
+version = "0.1.0-alpha.250"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e003226670888d8aa3c4b8dd96fdaa5105e5a372d6a6a7befa7625a47a8325df"
+checksum = "53d19dd3e50a10ed4e1d4a7a9d69c947d5056b7f660675b8ef820628fc4a2348"
 dependencies = [
  "baracuda-types",
  "libloading 0.9.0",
@@ -378,9 +378,9 @@ dependencies = [
 
 [[package]]
 name = "baracuda-cublas"
-version = "0.1.0-alpha.246"
+version = "0.1.0-alpha.250"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6933edd14e82a18ef598fefe83a4921d72b3e88aa6fce61f4d5dab35bd2cfede"
+checksum = "05cff35273d6a395b8fa637d34cd89e04ca5541921aeb658c9fcba8475d38d79"
 dependencies = [
  "baracuda-core",
  "baracuda-cublas-sys",
@@ -392,9 +392,9 @@ dependencies = [
 
 [[package]]
 name = "baracuda-cublas-sys"
-version = "0.1.0-alpha.246"
+version = "0.1.0-alpha.250"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0a7436208b13676cf57bc94cf3a000c05c959a87fe4ad1b2b417f349531dcb95"
+checksum = "1c232bcc5a43ef8234dc6d4af5885362c07d1682064048b535a1421b2c80d5b5"
 dependencies = [
  "baracuda-build",
  "baracuda-core",
@@ -404,9 +404,9 @@ dependencies = [
 
 [[package]]
 name = "baracuda-cuda-sys"
-version = "0.1.0-alpha.246"
+version = "0.1.0-alpha.250"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c8d3cdeb8e58551c6ea1505a01dee2f4f014774f5422572972a9aca5431764ea"
+checksum = "d2b0b274df0ca2c0ab9886ffae30b50d8c23de3c032b8b9b2130dd6f02a84257"
 dependencies = [
  "baracuda-build",
  "baracuda-core",
@@ -415,9 +415,9 @@ dependencies = [
 
 [[package]]
 name = "baracuda-curand"
-version = "0.1.0-alpha.246"
+version = "0.1.0-alpha.250"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ec54acd110f286db2493f9ea8d36a2ceda742f221d58770545a01b7b26878572"
+checksum = "eb2c6c01888c34c5299e38417e5a616894764e360ffdd6279ea3cfdbc959fd62"
 dependencies = [
  "baracuda-core",
  "baracuda-cuda-sys",
@@ -429,9 +429,9 @@ dependencies = [
 
 [[package]]
 name = "baracuda-curand-sys"
-version = "0.1.0-alpha.246"
+version = "0.1.0-alpha.250"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ffac84371b3c13c2c6812500543bf0fbec34e0655523ecc176c96d4e8b29c1a0"
+checksum = "161606c80f49c30a560820937d34b76119611c967332995bd26131a980b69e37"
 dependencies = [
  "baracuda-build",
  "baracuda-core",
@@ -441,9 +441,9 @@ dependencies = [
 
 [[package]]
 name = "baracuda-cutlass"
-version = "0.1.0-alpha.246"
+version = "0.1.0-alpha.250"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f9a1a031fdebc727a4ed039aa4bb5858b82e7bf43cb86c5704c88bfb0c0cb7d5"
+checksum = "3ba11f55433d7f6515e70a0d8344b12fe0baac3d291add2d3ff3542e2d79fd03"
 dependencies = [
  "baracuda-cublas",
  "baracuda-cublas-sys",
@@ -457,9 +457,9 @@ dependencies = [
 
 [[package]]
 name = "baracuda-cutlass-kernels-sys"
-version = "0.1.0-alpha.246"
+version = "0.1.0-alpha.250"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c3352d2df0038b680b17d0a17622466cbb12be1acff3116c1e10af6d247bcf13"
+checksum = "58ffbc9b502c47b2b2232e7aa7f1bf609b887d72421a1853d01fff7d83b115a7"
 dependencies = [
  "baracuda-cutlass-sys",
  "baracuda-forge",
@@ -467,18 +467,18 @@ dependencies = [
 
 [[package]]
 name = "baracuda-cutlass-sys"
-version = "0.1.0-alpha.246"
+version = "0.1.0-alpha.250"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0d81e0a0040ef71575c41f0d7f82d5446d4fee4635a890070ec59d2474be0fd9"
+checksum = "6ef13371f693406eb061b29c1193b8715e789c8717ca118b6eca561b793496d9"
 dependencies = [
  "fs2",
 ]
 
 [[package]]
 name = "baracuda-driver"
-version = "0.1.0-alpha.246"
+version = "0.1.0-alpha.250"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b6d8d56b3540c1e56ded2548a1826a8f1d750a789dbc607c33d9d46f919276ff"
+checksum = "aaa09dc30b72f99bc8d4edd9efcf9d51613e5e9e2ed4a8b595256aa967d3cc00"
 dependencies = [
  "baracuda-core",
  "baracuda-cuda-sys",
@@ -488,9 +488,9 @@ dependencies = [
 
 [[package]]
 name = "baracuda-forge"
-version = "0.1.0-alpha.246"
+version = "0.1.0-alpha.250"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1854ca2d12ba098fea3ad53ace6f639f74418e09156571fcc1ded6b49049f820"
+checksum = "73e986fb98c42f20762351ba2c8fa2a51b5d39eeb18dac2d8a1b1a8dfb5ab070"
 dependencies = [
  "baracuda-build",
  "fs2",
@@ -506,9 +506,9 @@ dependencies = [
 
 [[package]]
 name = "baracuda-kernels-sys"
-version = "0.1.0-alpha.246"
+version = "0.1.0-alpha.250"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6ce42ddcaa39a6e243eb6b964bf442b48bacf98958b1b3f960dce6ecba878477"
+checksum = "6401543db22d667c099d9c871e132da33b1c1178184d6e924a74243a1e9a072a"
 dependencies = [
  "baracuda-core",
  "baracuda-cutlass-kernels-sys",
@@ -518,9 +518,9 @@ dependencies = [
 
 [[package]]
 name = "baracuda-kernels-types"
-version = "0.1.0-alpha.246"
+version = "0.1.0-alpha.250"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e1e23163fec0c26b2527777d195b1df0deb10b2a19e138005e66264aea490d15"
+checksum = "d9a96b6516ecba92c1c15d8fdd449987ffca74ff1844a0922d62bfae599c4c02"
 dependencies = [
  "baracuda-driver",
  "baracuda-types",
@@ -532,9 +532,9 @@ dependencies = [
 
 [[package]]
 name = "baracuda-nvrtc"
-version = "0.1.0-alpha.246"
+version = "0.1.0-alpha.250"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "34abf4930911bb6623166df5b283d74c5414f1c9391cef0a2e632507a992c590"
+checksum = "fc41a261d3aef962ea0858dde08a3a77527fbe67bb3dcdc0a1cb6f6b5c66119d"
 dependencies = [
  "baracuda-core",
  "baracuda-nvrtc-sys",
@@ -544,9 +544,9 @@ dependencies = [
 
 [[package]]
 name = "baracuda-nvrtc-sys"
-version = "0.1.0-alpha.246"
+version = "0.1.0-alpha.250"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ddcc8447691b7aea0785d38a8f982dda456b7ed36f489c6144f198f1542571b3"
+checksum = "f31d4f969882347548df5d758f0642f061480f4cac1ab4ea26a5a5d5bdaaf1fd"
 dependencies = [
  "baracuda-build",
  "baracuda-core",
@@ -555,9 +555,9 @@ dependencies = [
 
 [[package]]
 name = "baracuda-types"
-version = "0.1.0-alpha.246"
+version = "0.1.0-alpha.250"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3da3166b56d3a26bf1c3df93446a3b925589d1f1655035e1b85a110091c9db26"
+checksum = "cef5925ec2fa79c0ae1efa4e0caf7d031ef1fafa3476c387b19b9fcf7291687c"
 dependencies = [
  "float8",
  "half",
@@ -1762,9 +1762,9 @@ checksum = "5baebc0774151f905a1a2cc41989300b1e6fbb29aff0ceffa1064fdd3088d582"
 
 [[package]]
 name = "fireline-grammar"
-version = "0.14.3"
+version = "0.15.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f1fc0368f47a43ba17eceef8da63e7d0a3652d617d086667b71135a49f0c740a"
+checksum = "4d9eb4cc1991e61025ec1aee18327484e5adb7fd1da05b588410f3645309cfb8"
 
 [[package]]
 name = "flate2"
@@ -1874,9 +1874,9 @@ checksum = "42703706b716c37f96a77aea830392ad231f44c9e9a67872fa5548707e11b11c"
 
 [[package]]
 name = "fuel"
-version = "0.67.0"
+version = "0.75.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "181f2bade45496b6d42225aa3ff9733867d8954ccda06f0e9790a79c8b9fbb38"
+checksum = "f7585e86bb1e2e46d888c91255a372c447c0a878dc807c3204fc5529a1a0de54"
 dependencies = [
  "fuel-backend-contract",
  "fuel-cpu-backend",
@@ -1891,27 +1891,27 @@ dependencies = [
 
 [[package]]
 name = "fuel-backend-contract"
-version = "0.67.0"
+version = "0.75.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8f65d9ad2c8695653f1f17eba084f84f1b8c91e4ead5de7a53a75c5d47347266"
+checksum = "2da61a92cc3f747e55d76a808921c1e504020336ec1a1ad4a2462403dfb38ba9"
 dependencies = [
  "fuel-ir",
 ]
 
 [[package]]
 name = "fuel-conv"
-version = "0.67.0"
+version = "0.75.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "68a5894b15ba7ad733e83851e3ab8069b71b5de92f4e425f37f91a5d285eec43"
+checksum = "e1938008a72f7781a74592019b2b39ec716cfc4f50f2fc793410edb9c9839d23"
 dependencies = [
  "num-traits",
 ]
 
 [[package]]
 name = "fuel-correctness-fixtures"
-version = "0.67.0"
+version = "0.75.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8732c468a974f400e57fd489e59a80bcf9009ae24f8338a0808cbd5e70160fb1"
+checksum = "1aac4659be918839792be4a488be74f3a983dccd9f39303c7eef2d4f65727912"
 dependencies = [
  "bytemuck",
  "fuel-ir",
@@ -1921,9 +1921,9 @@ dependencies = [
 
 [[package]]
 name = "fuel-cpu-backend"
-version = "0.67.0"
+version = "0.75.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5246f0617595c11e28e0c39843cea60387f399f7cc2a0b3759e80028a319b966"
+checksum = "09de83fa5564d62c2ab01ec4f18a2b2aec0c6211a1d64dc8841fab5f75ed1a35"
 dependencies = [
  "bytemuck",
  "float8",
@@ -1945,9 +1945,9 @@ dependencies = [
 
 [[package]]
 name = "fuel-cpu-kernels"
-version = "0.67.0"
+version = "0.75.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9966031ad72f29db3ab82366cc96f178a01e1783237bae284ca1ded28a247876"
+checksum = "de9c8df06b4917dfed901f09cc0d3cc2249360acd615e38f81562608ee770895"
 dependencies = [
  "float8",
  "half",
@@ -1957,9 +1957,9 @@ dependencies = [
 
 [[package]]
 name = "fuel-cuda-backend"
-version = "0.67.0"
+version = "0.75.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8d4ffe1bd2ac79fb96937dbffa030c4e639fe7dbc809d0dcba43405bb2721350"
+checksum = "ab6dce769ed54e1746f2de7a488212067b348b0eb3684fbbb5ab3a32b99dd586"
 dependencies = [
  "baracuda-core",
  "baracuda-cublas",
@@ -1988,9 +1988,9 @@ dependencies = [
 
 [[package]]
 name = "fuel-cuda-dispatch"
-version = "0.67.0"
+version = "0.75.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "72af08eb790da4f09dc6be4ca7f74cb909fe7f73ee7d6284c084de31a4f615df"
+checksum = "d7b01ef8980f1f1c220d0f72d0f3bc7a2b694469e84bd0ab2edf0beb969a453b"
 dependencies = [
  "bytemuck",
  "fuel-cpu-backend",
@@ -2005,9 +2005,9 @@ dependencies = [
 
 [[package]]
 name = "fuel-dispatch"
-version = "0.67.0"
+version = "0.75.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "03ae0bd63bf21b57a2fc6197adb7490d7121b12b4579f351652609573db64824"
+checksum = "c09fb56dd265d323327d5f6469288e1c588e55f4ee50ee114ebe4269aa41ea64"
 dependencies = [
  "baracuda-kernels-types",
  "bytemuck",
@@ -2034,9 +2034,9 @@ dependencies = [
 
 [[package]]
 name = "fuel-formats"
-version = "0.67.0"
+version = "0.75.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5ef0e915cfb09120d78f8df5f30ea6380cf8c51c835b0ade6acfeeadc6331cce"
+checksum = "691bcbed6eda06b42daa7397abe07612d490da1ecddb148f29c940e5aaa1668a"
 dependencies = [
  "bytemuck",
  "byteorder",
@@ -2056,9 +2056,9 @@ dependencies = [
 
 [[package]]
 name = "fuel-graph"
-version = "0.67.0"
+version = "0.75.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9c17bfdd720ba9bd155658ca07e64faf8963f7fd764bfd71253159c1375a0530"
+checksum = "e805892e3410558080c7a23895c8c37072bf7d5bb83392183cf34d35d9b89178"
 dependencies = [
  "fireline-grammar",
  "float8",
@@ -2069,9 +2069,9 @@ dependencies = [
 
 [[package]]
 name = "fuel-hardware"
-version = "0.67.0"
+version = "0.75.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "903e07f05cf963a43b7c6e77fb06e7c1458c7cc57b66061ea212338e14685d51"
+checksum = "5d0dac0a8c1b5b8f78f595996cb675b4f3d0edddad209c98e0c7b3c092a0a7b7"
 dependencies = [
  "fuel-cpu-backend",
  "fuel-cuda-backend",
@@ -2084,18 +2084,18 @@ dependencies = [
 
 [[package]]
 name = "fuel-hub"
-version = "0.67.0"
+version = "0.75.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2887b3443a563d2283b0bcc1f9031c0f1e959d57ff05ce50d2395ab3bac96a37"
+checksum = "315c46c71dfcd20233e23da5cbd86f59a4a9ecd1dcf254090188c449537029d0"
 dependencies = [
  "hf-hub",
 ]
 
 [[package]]
 name = "fuel-inference"
-version = "0.67.0"
+version = "0.75.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6c431c51795f7c0fb509968ce18b588a3e7c1cfae1783328080e32df34c0e2b9"
+checksum = "dfc602474d19be99f215fb425b0d3aba08ae1d7918535081197be85f9dac01b1"
 dependencies = [
  "fuel",
  "fuel-backend-contract",
@@ -2111,9 +2111,9 @@ dependencies = [
 
 [[package]]
 name = "fuel-ir"
-version = "0.67.0"
+version = "0.75.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fd461b3678468dabeeed39a69897d2baa77767187719e9f7340bcf88f61ec21d"
+checksum = "646930a9823ab9acd7261e8ef4b65ea9c8592d9493856f048a89f1bbb2c094cb"
 dependencies = [
  "float8",
  "half",
@@ -2129,9 +2129,9 @@ dependencies = [
 
 [[package]]
 name = "fuel-kiss-ref-backend"
-version = "0.67.0"
+version = "0.75.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "376e472a32d6398f7f835ca7084909184f647912c52f96d2dcfa73f79efb4350"
+checksum = "b1919fe34b8c924388d9dab7be82a10020730d4f039a6b3901909b0f1466449c"
 dependencies = [
  "fireline-grammar",
  "fuel-ir",
@@ -2143,15 +2143,15 @@ dependencies = [
 
 [[package]]
 name = "fuel-kv-pool"
-version = "0.67.0"
+version = "0.75.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8dca0925bf9ffc1dae4b6faf4fa937b88d8d8fa5ab3c6db4236bc8ea9d531c46"
+checksum = "e26ec1fa2fbda4ab3f208868f38301a28a881e7deec1f76ecfc88696d753d362"
 
 [[package]]
 name = "fuel-loaders"
-version = "0.67.0"
+version = "0.75.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7d7fb366f03b1632491d8efa0707b0bf4cb6741285703478299d38704cf60c5f"
+checksum = "223919b5676e20aa8a158d0bad5c1c47767ff1ca76e85bcdfc262c7ed6ec9afc"
 dependencies = [
  "fuel-backend-contract",
  "fuel-formats",
@@ -2169,9 +2169,9 @@ dependencies = [
 
 [[package]]
 name = "fuel-memory"
-version = "0.67.0"
+version = "0.75.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3a0691610735dec89d05e70e6aee376ab698cf556cb44064d1b1df8830edce42"
+checksum = "2bdb2d1e3705e9b962455bedc12f42fdad78ce6a9871816c5cda04e880a0f7a3"
 dependencies = [
  "bytemuck",
  "fuel-cpu-backend",
@@ -2186,9 +2186,9 @@ dependencies = [
 
 [[package]]
 name = "fuel-model-llama"
-version = "0.67.0"
+version = "0.75.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a420a00fe2ff0f5d3f905bc6d48493b48223f052a512dbf20096f448126a7f2d"
+checksum = "b2e239265af371b8be0fff8115a8dba9a02e937d07d3810f34b35caae87613de"
 dependencies = [
  "fuel-cuda-backend",
  "fuel-dispatch",
@@ -2207,9 +2207,9 @@ dependencies = [
 
 [[package]]
 name = "fuel-model-phi"
-version = "0.67.0"
+version = "0.75.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b9e4f751437be5c354a6c44e40885bb243ec3c973096a0fbc17e4779e5fa141e"
+checksum = "5d43a7e862d6cd10bce0f2c19fbcf8cb64b0805ed3d3463d6dd1fc39773a44ef"
 dependencies = [
  "fuel-dispatch",
  "fuel-formats",
@@ -2226,9 +2226,9 @@ dependencies = [
 
 [[package]]
 name = "fuel-quantized"
-version = "0.67.0"
+version = "0.75.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fd7e839dedf40c3be857fe4305a5cc512e5f985cfe1a1e951b2f9307d1cfe792"
+checksum = "d48572c96daeadfb4482484a7b5779e037b08456fc46b8a5a84123a295d2008a"
 dependencies = [
  "bytemuck",
  "byteorder",
@@ -2241,9 +2241,9 @@ dependencies = [
 
 [[package]]
 name = "fuel-tensor"
-version = "0.67.0"
+version = "0.75.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f68754bb7f23ddc97ab180b71b406e415da8f8d7c616324c31717f9243941ff4"
+checksum = "2e7b907dfdd53221f3b5f6c30cddc97103a9f880c0e316156b27fdc3caf8fe3f"
 dependencies = [
  "baracuda-core",
  "baracuda-driver",
@@ -2291,9 +2291,9 @@ dependencies = [
 
 [[package]]
 name = "fuel-transformers"
-version = "0.67.0"
+version = "0.75.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4a407ab0fa08e9eec3fa19215308765ac26caa2dbab5e294cc13de9954ee8ebb"
+checksum = "740501c2f41f124184b18f644fa566b9aa2eca5589495a7e54571c0fec28b816"
 dependencies = [
  "byteorder",
  "fuel-cpu-backend",
@@ -2324,9 +2324,9 @@ dependencies = [
 
 [[package]]
 name = "fuel-vulkan-backend"
-version = "0.67.0"
+version = "0.75.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9552b6394058d4ca325255592bdb7ab7c5d775fcc3ab0308431103183da987eb"
+checksum = "0a8bd37275bbe056074bceb1f43ae19340b29ae52d466a8c231e4889ab91ed7d"
 dependencies = [
  "bytemuck",
  "fuel-backend-contract",
@@ -2342,9 +2342,9 @@ dependencies = [
 
 [[package]]
 name = "fuel-vulkan-dispatch"
-version = "0.67.0"
+version = "0.75.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1aa25db68f759693416ab7708e519a7d24e5f120a6f0dd91c66f4830335dd00f"
+checksum = "70ccd167e59c9b57fbeeb8b325e2b3d6a48e1685e57791167a0692f9787177dd"
 dependencies = [
  "fuel-dispatch",
  "fuel-graph",
@@ -2355,9 +2355,9 @@ dependencies = [
 
 [[package]]
 name = "fuel-vulkan-kernels"
-version = "0.67.0"
+version = "0.75.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "40248b07036e5470de687a52cb8f45a4ee3cae11238ad7fee09d0857ab904943"
+checksum = "45905bde351c2bd22fe3c31ea019e1723d776b2402e8e8c4330c30c78b7aeb81"
 
 [[package]]
 name = "futures"
@@ -7345,9 +7345,9 @@ dependencies = [
 
 [[package]]
 name = "unpopped-vocab"
-version = "0.66.26"
+version = "0.68.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "98abbe59bf140fc43d47c61f076b9951b4c41ab1998eff221b6b091b7ac12c33"
+checksum = "fcb79798e7dea26be99f9dc7f30caea330cabeb29b2a9f8ead62b76daff262ee"
 dependencies = [
  "float8",
  "half",
