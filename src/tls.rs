@@ -524,7 +524,8 @@ fn from_trusted_peer(request: &axum::extract::Request) -> bool {
 
 /// HTTPS redirect middleware
 ///
-/// `X-Forwarded-Proto: https` lets a request through only when its peer is loopback or a listed proxy; the peer is read
+/// Layer it on the plain-HTTP listener only. A single `X-Forwarded-Proto: https` (or an `https` request target) lets a
+/// request through only when its peer is loopback or a listed proxy; the peer is read
 /// from `ConnectInfo<SocketAddr>`, so a router served without it redirects such requests too.
 ///
 /// The redirect target is the host the request named, on the HTTPS listener's port (443 when the server did not record
@@ -535,19 +536,14 @@ pub async fn https_redirect_middleware(
 ) -> axum::response::Response {
     use axum::response::{IntoResponse, Redirect};
 
-    // Check if request is already HTTPS
-    if request.uri().scheme_str() == Some("https") {
-        return next.run(request).await;
-    }
-
-    // A trusted reverse proxy says the client reached it over HTTPS.
-    if from_trusted_peer(&request)
-        && request
-            .headers()
-            .get("x-forwarded-proto")
-            .is_some_and(|proto| proto == "https")
-    {
-        return next.run(request).await;
+    // A trusted peer says the client reached it over HTTPS: an `https` request target, or exactly one
+    // `X-Forwarded-Proto`, which is `https`.
+    if from_trusted_peer(&request) {
+        let mut protos = request.headers().get_all("x-forwarded-proto").iter();
+        let forwarded = protos.next().is_some_and(|p| p == "https") && protos.next().is_none();
+        if forwarded || request.uri().scheme_str() == Some("https") {
+            return next.run(request).await;
+        }
     }
 
     match https_target(&request) {
@@ -1198,6 +1194,40 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn what_an_untrusted_peer_writes_does_not_skip_the_redirect() {
+        for (peer, uri, protos, expected) in [
+            (
+                [198, 51, 100, 1],
+                "https://example.test/test",
+                &[][..],
+                StatusCode::PERMANENT_REDIRECT,
+            ),
+            (
+                [127, 0, 0, 1],
+                "/test",
+                &["https", "http"][..],
+                StatusCode::PERMANENT_REDIRECT,
+            ),
+            ([127, 0, 0, 1], "/test", &["https"][..], StatusCode::OK),
+        ] {
+            let routes = Router::new().route("/test", get(handler_ok));
+            let (http, _) = super::listener_apps(routes, true, &[], 8443, None);
+            let mut request = Request::builder()
+                .uri(uri)
+                .header("host", "example.test")
+                .extension(ConnectInfo(std::net::SocketAddr::from((peer, 4000))));
+            for proto in protos {
+                request = request.header("x-forwarded-proto", *proto);
+            }
+            let response = http
+                .oneshot(request.body(Body::empty()).unwrap())
+                .await
+                .unwrap();
+            assert_eq!(response.status(), expected, "{uri} {protos:?}");
+        }
+    }
+
+    #[tokio::test]
     async fn test_redirect_middleware_https_passthrough() {
         let app = Router::new()
             .route("/test", get(handler))
@@ -1205,6 +1235,10 @@ mod tests {
 
         let request = Request::builder()
             .uri("https://example.com/test")
+            .extension(ConnectInfo(std::net::SocketAddr::from((
+                [127, 0, 0, 1],
+                4000,
+            ))))
             .body(Body::empty())
             .unwrap();
 

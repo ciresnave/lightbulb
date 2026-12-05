@@ -307,7 +307,7 @@ address from `bind_address` (`:8080` becomes `:8443`).
   plain text as well.
 - `force_https: true` redirects only requests that arrive over HTTP: they get
   `308 Permanent Redirect` to the host the request named, on the HTTPS port.
-  `X-Forwarded-Proto: https` skips the redirect only when the peer is loopback
+  A single `X-Forwarded-Proto: https` skips the redirect only when the peer is loopback
   or listed in `trusted_proxies`.
 
 ### Testing it

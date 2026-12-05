@@ -1,6 +1,6 @@
 kind: **BREAKING**: `force_https` believes `X-Forwarded-Proto` only from loopback or a listed proxy; persistant 0.18
 ---
-In 0.29.4 through 0.31.1, with TLS and `force_https` enabled, a plain-HTTP request carrying `X-Forwarded-Proto: https` was served without the redirect whoever sent it; the header now counts only from loopback or an address in `trusted_proxies` (`LIGHTBULB_TRUSTED_PROXIES`). A reverse proxy on another host must be listed.
+In 0.29.4 through 0.31.1, with TLS and `force_https` enabled, a plain-HTTP request was served without the redirect, whoever sent it, in two ways: it carried `X-Forwarded-Proto: https`, or its request line named an absolute `https://` target. Both now count only from loopback or an address in `trusted_proxies` (`LIGHTBULB_TRUSTED_PROXIES`), and a request with more than one `X-Forwarded-Proto` value is redirected. A reverse proxy on another host must be listed.
 
 The redirect goes to the host the request named, on the HTTPS listener's port (it was `https://localhost/<path>` for HTTP/1.1); a request naming no usable host gets 400.
 
