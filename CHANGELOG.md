@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.31.2 — ACME renewal while running; admin model/info
+
+A server with an ACME source now checks its certificate every 12 hours and replaces one with 30 days or less left without a restart: the TLS config takes its certificate from a swappable resolver, and the challenge tokens go into the handler the server's own router answers from (a challenge address the server already holds is not an error). An attempt is limited to 10 minutes, a certificate another process wrote to the same directory is picked up at the next check, and the task stops when the server does. A failed renewal is logged at ERROR, retried hourly, and the current certificate stays in service; a start whose renewal fails serves the cached certificate while it is unexpired, where it used to refuse.
+
+A cached certificate chain is read the same way whether or not its base64 is padded.
+
+A cached key that does not belong to the cached certificate is treated as nothing cached, and the cached key file is owner-only on Unix.
+
+Verified by unit tests (a real in-memory TLS handshake before and after a swap; the renewal window; the failure paths; chains with and without padding). Against the local Pebble CA (not a public one) a second certificate was issued while another listener held the challenge port; the 12-hour loop itself has not been run against a CA. Fixed on the way: the challenge responder was aborted without being waited for, so the port could still be held when the server bound it.
+
+Added `GET /v1/lightbulb/admin/model/info` (admin-only): the default model name and, per held model, its kind, whether it can answer now, and which tier resolved its chat template.
+
+`force_https` redirects only requests that arrive over HTTP.
+
+README: quickstart moved ahead of Building and now states the measured peak memory; the TLS section is marked embedder-only and rewritten against the real `TlsConfig` (the earlier snippets named fields that do not exist; the new ones compile); a real `lightbulb-cli pull` example; `/models/` is ignored by git.
+
 ## 0.31.1 — bench: context-count harness and a CUDA-contexts-opened counter
 
 Adds `model_fuel::device::cuda_devices_opened()`, a counter of CUDA devices (each a new CUDA context in Fuel) opened at the two places that call `CudaDevice::new`, and `examples/context_count_bench.rs`, which loads, serves the same greedy prompt on, and unloads (join) one model N times, printing CUDA devices opened, median TTFT and decode tok/s, and a read-only `nvidia-smi` line sampled after each cycle (`LB_SAME_ENGINE=1` is the no-reload control). ROADMAP B18 records the context counts read from the code. Nothing in serving reads the counter.
