@@ -225,9 +225,16 @@ impl ApiServer {
             ))
         .then(crate::tls::AcmeChallengeHandler::new);
         // The redirect (TLS enabled and `force_https`) goes on the plain-HTTP router only.
+        let https_port = cert_manager
+            .https_bind_address(&http_bind_address)
+            .rsplit_once(':')
+            .and_then(|(_, port)| port.parse().ok())
+            .unwrap_or(443);
         let (http_app, https_app) = crate::tls::listener_apps(
             app,
             cert_manager.should_force_https(),
+            &self.state.config.trusted_proxies,
+            https_port,
             acme_handler.as_ref(),
         );
         let http_app = http_app.with_state(self.state.clone());

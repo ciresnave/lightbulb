@@ -49,7 +49,7 @@ byteorder@1.5.0											X				X
 byteorder-lite@0.1.0											X				X	
 bytes@1.12.1											X					
 bytesize@2.4.2		X														
-capant@0.1.0		X									X					
+capant@0.1.16		X									X					
 castaway@0.2.4											X					
 cc@1.4.0		X									X					
 cfg-if@1.0.4		X									X					
@@ -373,10 +373,10 @@ paste@1.0.15		X									X
 pathdiff@0.2.3		X									X					
 pem@3.0.6											X					
 percent-encoding@2.3.2		X									X					
-persistant@0.17.1		X									X					
-persistant-core@0.17.1		X									X					
-persistant-relational@0.17.1		X									X					
-persistant-sqlx@0.17.1		X									X					
+persistant@0.18.40		X									X					
+persistant-core@0.18.40		X									X					
+persistant-relational@0.18.40		X									X					
+persistant-sqlx@0.18.40		X									X					
 pest@2.8.8		X									X					
 pest_derive@2.8.8		X									X					
 pest_generator@2.8.8		X									X					
