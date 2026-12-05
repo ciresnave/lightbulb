@@ -52,6 +52,20 @@ pub struct ModelEntry {
     pub embedding: Option<Arc<LoadedEmbedder>>,
 }
 
+impl ModelEntry {
+    /// Whether this entry's runner thread has already exited. `false` with no join handle to ask.
+    pub(crate) fn runner_exited(&self) -> bool {
+        self.join
+            .as_ref()
+            .and_then(|slot| {
+                slot.lock()
+                    .ok()
+                    .map(|g| g.as_ref().is_some_and(|h| h.is_finished()))
+            })
+            .unwrap_or(false)
+    }
+}
+
 /// A runner thread's join handle, shared between clones of its entry.
 pub type JoinSlot = Arc<Mutex<Option<std::thread::JoinHandle<()>>>>;
 
@@ -94,14 +108,7 @@ impl ModelRegistry {
     /// thread died): such an entry can never answer a request. `false` when there is no
     /// entry or no join handle to ask.
     pub fn runner_exited(&self, name: &str) -> bool {
-        self.get(name)
-            .and_then(|e| e.join)
-            .and_then(|slot| {
-                slot.lock()
-                    .ok()
-                    .map(|g| g.as_ref().is_some_and(|h| h.is_finished()))
-            })
-            .unwrap_or(false)
+        self.get(name).is_some_and(|e| e.runner_exited())
     }
 
     /// Remove and return the entry for `name`. Requests that arrive afterwards no

@@ -213,48 +213,38 @@ impl ApiServer {
         let tls_server_config = cert_manager.get_server_config().await?;
 
         // Build router with all routes and middleware
-        let mut app = self.build_router();
-
-        // Add HTTPS redirect middleware if TLS is enabled and forced
-        if cert_manager.should_force_https() {
-            app = app.layer(axum::middleware::from_fn(
-                crate::tls::https_redirect_middleware,
-            ));
-        }
+        let app = self.build_router();
 
         // ACME HTTP-01: when the certificate comes from ACME, answer `/.well-known/acme-challenge/{token}` before the
-        // HTTPS redirect and before authentication (the CA validates over plain HTTP). No issuance flow adds tokens yet
-        // (ROADMAP A8, docs/A8-ACME-DESIGN.md slice 1), so today every token is a 404.
-        let app = if tls_config.enabled
+        // HTTPS redirect and before authentication (the CA validates over plain HTTP). Renewal (`acme_renew`) puts its
+        // tokens into this handler.
+        let acme_handler = (tls_config.enabled
             && matches!(
                 tls_config.cert_source,
                 crate::tls::CertificateSource::Acme { .. }
-            ) {
-            crate::tls::with_acme_challenge(app, crate::tls::AcmeChallengeHandler::new())
-        } else {
-            app
-        };
-
-        let app = app.with_state(self.state);
+            ))
+        .then(crate::tls::AcmeChallengeHandler::new);
+        // The redirect (TLS enabled and `force_https`) goes on the plain-HTTP router only.
+        let (http_app, https_app) = crate::tls::listener_apps(
+            app,
+            cert_manager.should_force_https(),
+            acme_handler.as_ref(),
+        );
+        let http_app = http_app.with_state(self.state.clone());
+        let https_app = https_app.with_state(self.state);
 
         if let Some((cert_pem, key_pem)) = tls_server_config {
             let https_bind_address = cert_manager.https_bind_address(&http_bind_address);
 
-            // Parse TLS certificates and key
             use rustls::ServerConfig;
-            use rustls::pki_types::{CertificateDer, PrivateKeyDer};
-            use std::io::Cursor;
             use tokio_rustls::TlsAcceptor;
 
-            let certs: Vec<CertificateDer> = rustls_pemfile::certs(&mut Cursor::new(&cert_pem))
-                .collect::<Result<Vec<_>, _>>()?;
-
-            let key = rustls_pemfile::private_key(&mut Cursor::new(&key_pem))?
-                .ok_or_else(|| anyhow::anyhow!("No private key found in PEM file"))?;
-
+            let serving = Arc::new(crate::acme_renew::SwappableCert::new(
+                crate::acme_renew::certified_key(&cert_pem, &key_pem)?,
+            ));
             let mut tls_config = ServerConfig::builder()
                 .with_no_client_auth()
-                .with_single_cert(certs, key)?;
+                .with_cert_resolver(serving.clone());
 
             tls_config.alpn_protocols = vec![b"h2".to_vec(), b"http/1.1".to_vec()];
             let tls_acceptor = TlsAcceptor::from(Arc::new(tls_config));
@@ -268,9 +258,6 @@ impl ApiServer {
                 https = %https_bind_address,
                 "Lightbulb API server listening"
             );
-
-            let http_app = app.clone();
-            let https_app = app;
 
             // HTTP server task.
             //
@@ -358,6 +345,16 @@ impl ApiServer {
                 }
             });
 
+            // Started after both listeners are bound: a challenge address they hold is then answered by `http_app`.
+            // Held until `serve` returns, which stops the task.
+            let _renewal = acme_handler.map(|handler| {
+                crate::acme_issue::AbortOnDrop(tokio::spawn(crate::acme_renew::renew_forever(
+                    cert_manager,
+                    handler,
+                    serving,
+                )))
+            });
+
             // Wait for either server to fail (they both run indefinitely)
             tokio::select! {
                 result = http_server => {
@@ -379,7 +376,8 @@ impl ApiServer {
 
             axum::serve(
                 listener,
-                app.into_make_service_with_connect_info::<SocketAddr>(),
+                // Without TLS there is no redirect and no challenge responder: the two routers are the same.
+                http_app.into_make_service_with_connect_info::<SocketAddr>(),
             )
             .await
             .map_err(|e| anyhow::anyhow!("HTTP server error: {}", e))?;

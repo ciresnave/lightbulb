@@ -69,6 +69,7 @@ pub fn routes() -> Router<AppState> {
         .route("/v1/lightbulb/admin/metrics", get(system_metrics))
         .route("/v1/lightbulb/admin/system/info", get(system_info))
         .route("/v1/lightbulb/admin/cache/policy", get(cache_policy))
+        .route("/v1/lightbulb/admin/model/info", get(model_info))
         .route("/v1/lightbulb/admin/api-keys", post(create_api_key))
         .route("/v1/lightbulb/admin/api-keys/{id}", delete(revoke_api_key))
         .route(
@@ -456,6 +457,56 @@ async fn system_info(State(state): State<AppState>) -> impl IntoResponse {
         lightbulb_version: env!("CARGO_PKG_VERSION"),
         serving_device: crate::model_fuel::device::chosen(),
         prefix_retention_blocks: state.config.model_prefix_retention_blocks,
+    };
+    (StatusCode::OK, Json(response))
+}
+
+/// What the server holds for each model, read-only (the same admin check as every route here).
+#[derive(Debug, Clone, Serialize)]
+pub struct ModelInfoResponse {
+    /// The configured default model name.
+    pub default_model: String,
+    /// One row per model the server holds, sorted by name; empty when none is loaded.
+    pub models: Vec<ModelInfo>,
+}
+
+/// One held model.
+#[derive(Debug, Clone, Serialize)]
+pub struct ModelInfo {
+    pub name: String,
+    /// `"chat"` or `"embedding"`.
+    pub kind: &'static str,
+    /// Whether the model takes requests: an embedding encoder is held, or a runner thread was started and has not
+    /// exited (it may still be loading).
+    pub ready: bool,
+    /// Which tier resolved the chat template (`"TokenizerConfig"`, `"Registry"`, ...), or `null` when there is none and
+    /// prompts use the plain `role: content` join.
+    pub chat_template_resolved_by: Option<String>,
+}
+
+async fn model_info(State(state): State<AppState>) -> impl IntoResponse {
+    let models = state
+        .models
+        .names()
+        .into_iter()
+        .filter_map(|name| {
+            let entry = state.models.get(&name)?;
+            let embedding = entry.embedding.is_some();
+            // The same snapshot of the entry throughout.
+            let ready = embedding || (entry.inference_tx.is_some() && !entry.runner_exited());
+            Some(ModelInfo {
+                kind: if embedding { "embedding" } else { "chat" },
+                ready,
+                chat_template_resolved_by: entry
+                    .chat_template
+                    .map(|t| format!("{:?}", t.template.resolved_by)),
+                name,
+            })
+        })
+        .collect();
+    let response = ModelInfoResponse {
+        default_model: state.config.default_model.clone(),
+        models,
     };
     (StatusCode::OK, Json(response))
 }
@@ -1532,6 +1583,72 @@ mod tests {
             .unwrap();
         let response = routes().with_state(state()).oneshot(req).await.unwrap();
         assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    }
+
+    async fn model_info_body(st: AppState, role: &str) -> (StatusCode, serde_json::Value) {
+        let req = Request::builder()
+            .method("GET")
+            .uri("/v1/lightbulb/admin/model/info")
+            .extension(key_info(role))
+            .body(Body::empty())
+            .unwrap();
+        let response = routes().with_state(st).oneshot(req).await.unwrap();
+        let status = response.status();
+        let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        (status, serde_json::from_slice(&bytes).unwrap_or_default())
+    }
+
+    /// `model/info` is admin-only, and tells a model that can answer from one whose runner never started or has exited.
+    #[tokio::test]
+    async fn model_info_is_admin_only_and_reports_which_models_can_answer() {
+        use crate::api::chat_template::{
+            ChatTemplate, Resolution, ResolvedTemplate, SpecialTokens,
+        };
+        let st = state();
+        assert_eq!(
+            model_info_body(st.clone(), "user").await.0,
+            StatusCode::FORBIDDEN
+        );
+
+        let (tx, _rx) = std::sync::mpsc::sync_channel(1);
+        st.models.update("a-live", |e| {
+            e.inference_tx = Some(tx.clone());
+            e.chat_template = Some(std::sync::Arc::new(ResolvedTemplate {
+                template: ChatTemplate {
+                    source: "{{ messages }}".to_string(),
+                    resolved_by: Resolution::Registry,
+                },
+                tokens: SpecialTokens::default(),
+            }));
+        });
+        let exited = std::thread::spawn(|| {});
+        while !exited.is_finished() {
+            std::thread::yield_now();
+        }
+        st.models.update("b-exited", |e| {
+            e.inference_tx = Some(tx.clone());
+            e.join = Some(std::sync::Arc::new(std::sync::Mutex::new(Some(exited))));
+        });
+        st.models.update("c-never-started", |_| {});
+
+        let (status, body) = model_info_body(st.clone(), "admin").await;
+        assert_eq!(status, StatusCode::OK, "{body:?}");
+        assert_eq!(body["default_model"], st.config.default_model, "{body:?}");
+        let row = |name: &str| {
+            body["models"]
+                .as_array()
+                .and_then(|a| a.iter().find(|m| m["name"] == name))
+                .cloned()
+                .unwrap_or_else(|| panic!("no row for {name}: {body:?}"))
+        };
+        assert_eq!(row("a-live")["ready"], true, "{body:?}");
+        assert_eq!(row("a-live")["kind"], "chat", "{body:?}");
+        assert_eq!(row("a-live")["chat_template_resolved_by"], "Registry");
+        assert_eq!(row("b-exited")["ready"], false, "{body:?}");
+        assert_eq!(row("c-never-started")["ready"], false, "{body:?}");
+        assert!(row("c-never-started")["chat_template_resolved_by"].is_null());
     }
 
     /// With no authenticated key at all (the layer in front never attached an `ApiKeyInfo`), `system/info` is 401, not served.
