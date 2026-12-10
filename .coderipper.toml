@@ -166,11 +166,6 @@ edge = ["engine", "model_fuel"]
 reason = "engine/model_runner.rs:465 calls model_fuel::scheduled_llama_engine::run_fuel_engine; closes the engine<->model_fuel cycle (MOD-002). Fix: the runner takes the engine factory as a parameter. ROADMAP row ARC-1."
 owner = "lightbulb lane"
 until = "2027-02-28"
-[[architecture.waiver]]
-edge = ["contracts", "api"]
-reason = "contracts/executor.rs:93 calls api::openai::chat::build_prompt_from_raw and :63 names api::chat_template::ResolvedTemplate; closes the api<->contracts cycle (MOD-002). Fix: the executor takes a prompt-builder function. ROADMAP row ARC-2."
-owner = "lightbulb lane"
-until = "2027-02-28"
 
 # Volatile details the stable policy component (`sampling`) must not name: the wrapped inference and driver crates.
 [architecture.volatile]

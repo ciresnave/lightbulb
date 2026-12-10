@@ -2115,8 +2115,8 @@ mod tests {
 
     // ─── The contract path, at both of its entry points ─────────────────────
     //
-    // `build_prompt_from_raw` has two contract call sites — `contracts::
-    // executor::execute_contract_with_runner` for direct callers, and
+    // `build_prompt_from_raw` has two contract call sites —
+    // `contract_runner::execute_contract_with_runner` for direct callers, and
     // `create_chat_completion_with_contract` for a real
     // `POST /v1/chat/completions` carrying `lightbulb.output_contract`. Sharing
     // the builder makes the two agree about *logic*; it does not stop either
@@ -2337,7 +2337,7 @@ mod tests {
             role: "user".to_string(),
             content: CONTRACT_QUESTION.to_string(),
         }];
-        crate::contracts::executor::execute_contract_with_runner(
+        crate::api::openai::contract_runner::execute_contract_with_runner(
             tx,
             template,
             &msgs,
