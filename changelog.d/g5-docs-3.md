@@ -22,4 +22,5 @@ generated one after another and the one with the highest mean token log-probabil
 `usage.completion_tokens` counts all of them. Breaking only for code that builds the public `CompletionRequest`
 struct field by field (ROADMAP A5). Tested against a stub runner, not a real model.
 
-Test-only: output contracts now run in CI through a real model runner on a synthetic checkpoint (ROADMAP C1).
+Test-only: output contracts now run in CI through a real model runner on a synthetic checkpoint (ROADMAP C1), and ragged-length batches are checked
+against solo runs (ROADMAP C2).
