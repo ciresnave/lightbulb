@@ -3901,7 +3901,7 @@ mod tests {
             .expect("renders");
         assert_eq!(
             built.text,
-            "user:weather?|assistant:[calls:get_weather({\"city\":\"Paris\"})]|tool:sunny[id:call_1]|tools:get_weather"
+            "user:weather?|assistant:[calls:get_weather({\"city\": \"Paris\"})]|tool:sunny[id:call_1]|tools:get_weather"
         );
 
         let plain = [message("user", "hi")];

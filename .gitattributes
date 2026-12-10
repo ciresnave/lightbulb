@@ -17,3 +17,4 @@ docs/THIRD_PARTY_LICENSES.tsv text eol=lf
 # Third-party template fixture: its bytes are the evidence (the test pins a
 # sha256), and whitespace is what a chat template renders.
 tests/fixtures/qwen35_chat_template/* text eol=lf
+tests/fixtures/laguna_chat_template/* text eol=lf

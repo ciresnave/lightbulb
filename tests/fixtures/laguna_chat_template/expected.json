@@ -1,0 +1,99 @@
+{
+  "system_and_history": {
+    "messages": [
+      {
+        "content": "Be brief.",
+        "role": "system"
+      },
+      {
+        "content": "Hi",
+        "role": "user"
+      },
+      {
+        "content": "Hello.",
+        "role": "assistant"
+      },
+      {
+        "content": "Bye",
+        "role": "user"
+      }
+    ],
+    "xs": "〈|EOS|〉<system>Be brief.</system>\n<user>Hi</user>\n<assistant></think>Hello.</assistant>\n<user>Bye</user>\n<assistant></think>",
+    "s": "〈|EOS|〉<system>Be brief.</system>\n<user>Hi</user>\n<assistant><think></think>Hello.</assistant>\n<user>Bye</user>\n<assistant><think>"
+  },
+  "tool_round_trip": {
+    "messages": [
+      {
+        "content": "Weather in Zürich?",
+        "role": "user"
+      },
+      {
+        "content": "",
+        "role": "assistant",
+        "tool_calls": [
+          {
+            "function": {
+              "arguments": {
+                "city": "Zürich",
+                "days": 2,
+                "opts": {
+                  "at": null,
+                  "hourly": false,
+                  "list": [
+                    1,
+                    2.5
+                  ],
+                  "units": "<C> & 'F'"
+                }
+              },
+              "name": "get_weather"
+            },
+            "id": "call_1",
+            "type": "function"
+          }
+        ]
+      },
+      {
+        "content": "Sunny",
+        "name": "get_weather",
+        "role": "tool",
+        "tool_call_id": "call_1"
+      }
+    ],
+    "tools": [
+      {
+        "function": {
+          "description": "Weather for a city <today> & tomorrow",
+          "name": "get_weather",
+          "parameters": {
+            "properties": {
+              "city": {
+                "type": "string"
+              },
+              "days": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "city"
+            ],
+            "type": "object"
+          }
+        },
+        "type": "function"
+      }
+    ],
+    "xs": "〈|EOS|〉<system>You are a helpful, conversationally-fluent assistant made by Poolside. You are here to be helpful to users through natural language conversations.\n\n### Tools\n\nYou may call functions to assist with the user query.\nAll available function signatures are listed below:\n<available_tools>\n{\"function\": {\"description\": \"Weather for a city <today> & tomorrow\", \"name\": \"get_weather\", \"parameters\": {\"properties\": {\"city\": {\"type\": \"string\"}, \"days\": {\"type\": \"integer\"}}, \"required\": [\"city\"], \"type\": \"object\"}}, \"type\": \"function\"}\n</available_tools></system>\n<user>Weather in Zürich?</user>\n<assistant></think><tool_call>get_weather<arg_key>city</arg_key><arg_value>Zürich</arg_value><arg_key>days</arg_key><arg_value>2</arg_value><arg_key>opts</arg_key><arg_value>{\"at\": null, \"hourly\": false, \"list\": [1, 2.5], \"units\": \"<C> & 'F'\"}</arg_value></tool_call></assistant>\n<tool_response>Sunny</tool_response>\n<assistant></think>",
+    "s": "〈|EOS|〉<system>You are a helpful, conversationally-fluent assistant made by Poolside. You are here to be helpful to users through natural language conversations.\n\n### Tools\n\nYou may call functions to assist with the user query.\nAll available function signatures are listed below:\n<available_tools>\n{\"function\": {\"description\": \"Weather for a city <today> & tomorrow\", \"name\": \"get_weather\", \"parameters\": {\"properties\": {\"city\": {\"type\": \"string\"}, \"days\": {\"type\": \"integer\"}}, \"required\": [\"city\"], \"type\": \"object\"}}, \"type\": \"function\"}\n</available_tools></system>\n<user>Weather in Zürich?</user>\n<assistant><think></think><tool_call>get_weather<arg_key>city</arg_key><arg_value>Zürich</arg_value><arg_key>days</arg_key><arg_value>2</arg_value><arg_key>opts</arg_key><arg_value>{\"at\": null, \"hourly\": false, \"list\": [1, 2.5], \"units\": \"<C> & 'F'\"}</arg_value></tool_call></assistant>\n<tool_response>Sunny</tool_response>\n<assistant><think>"
+  },
+  "user_only": {
+    "messages": [
+      {
+        "content": "Hi",
+        "role": "user"
+      }
+    ],
+    "xs": "〈|EOS|〉<system>You are a helpful, conversationally-fluent assistant made by Poolside. You are here to be helpful to users through natural language conversations.</system>\n<user>Hi</user>\n<assistant></think>",
+    "s": "〈|EOS|〉<system>You are a helpful, conversationally-fluent assistant made by Poolside. You are here to be helpful to users through natural language conversations.</system>\n<user>Hi</user>\n<assistant><think>"
+  }
+}
