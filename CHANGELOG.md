@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.36.4 — documentation, text handling
+
+Doc comments for the public items of the KV policy adapter, chat template resolution, relevance search,
+context injection and metadata scheduling (ROADMAP G5). They state which behaviour is still a placeholder and
+which settings are not enforced. In relevance search, length limits on text now end on a character boundary.
+
 ## 0.36.3 — GGUF reader limits
 
 The GGUF header reader now does all its reads through one bounds-checked helper and applies explicit limits to the sizes
