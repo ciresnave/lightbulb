@@ -85,7 +85,9 @@ impl ModelMemoryProfile {
         (total_elements * dtype_bytes) as u64
     }
 
-    /// Estimate total memory per request (weights + KV cache)
+    /// The same value as [`Self::kv_cache_bytes_per_request`]. Weights are shared between
+    /// requests, so they are not part of it.
+    #[deprecated(note = "use `kv_cache_bytes_per_request`")]
     pub fn total_bytes_per_request(&self, dtype_bytes: usize) -> u64 {
         // Note: Model weights are shared across all requests
         // Only KV cache scales with batch size
@@ -144,7 +146,7 @@ pub fn calculate_optimal_batch_size(
 
     // Per-request memory (KV cache only, since weights are shared)
     let per_request_memory =
-        (model.total_bytes_per_request(dtype_bytes) as f64 * config.memory_safety_margin) as u64;
+        (model.kv_cache_bytes_per_request(dtype_bytes) as f64 * config.memory_safety_margin) as u64;
 
     let memory_limited_batch = if per_request_memory > 0 {
         (memory_for_kv / per_request_memory) as usize

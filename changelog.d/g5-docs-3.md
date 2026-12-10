@@ -13,3 +13,6 @@ gate rejects the warning.
 
 `quantization::dequantize_tensor` no longer requires its input bytes to be aligned, and an element count too large for
 the data is always returned as an error. Both have tests; the alignment test failed before the change.
+
+`ModelMemoryProfile::total_bytes_per_request` is deprecated: it returns the same value as
+`kv_cache_bytes_per_request` (ROADMAP G6).
