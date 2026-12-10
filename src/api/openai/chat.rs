@@ -146,7 +146,9 @@ pub struct ChatCompletionRequest {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(untagged)]
 pub enum StopSequences {
+    /// One stop string.
     Single(String),
+    /// Several stop strings.
     Multiple(Vec<String>),
 }
 
@@ -174,13 +176,19 @@ impl StopSequences {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Tool {
-    Function { function: ToolFunctionDef },
+    /// A function the model may call.
+    Function {
+        /// The function's name, description and parameters.
+        function: ToolFunctionDef,
+    },
 }
 
 /// The `function` object inside a `Tool`.
 #[derive(Debug, Clone, Deserialize)]
 pub struct ToolFunctionDef {
+    /// Name the model uses to call the function.
     pub name: String,
+    /// What the function does, shown to the model.
     #[serde(default)]
     pub description: Option<String>,
     /// JSON Schema for the function's arguments, passed through verbatim into
@@ -194,15 +202,19 @@ pub struct ToolFunctionDef {
 /// A single tool call the model asked for, in OpenAI's response shape.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ToolCall {
+    /// Identifier the client echoes back with the tool's result.
     pub id: String,
+    /// Kind of tool; serialized as `type`.
     #[serde(rename = "type")]
     pub kind: String,
+    /// The function to call and its arguments.
     pub function: ToolCallFunction,
 }
 
 /// The `function` half of a [`ToolCall`].
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ToolCallFunction {
+    /// Name of the function to call.
     pub name: String,
     /// A JSON-encoded **string**, per the spec, not a nested object — a real
     /// client's SDK deserializes this field as `str` and calls its own
@@ -288,26 +300,37 @@ pub struct LightbulbExtensions {
 /// Reasoning budget configuration
 #[derive(Debug, Clone, Deserialize)]
 pub struct ReasoningBudget {
+    /// Most reasoning chains.
     pub max_chains: Option<usize>,
+    /// Most reasoning steps.
     pub max_steps: Option<usize>,
+    /// Most reasoning tokens.
     pub max_tokens: Option<usize>,
 }
 
 /// Request metadata for scheduling
 #[derive(Debug, Clone, Deserialize)]
 pub struct RequestMetadata {
+    /// Requested priority. Request priority is taken from headers, not from this field.
     pub priority: Option<String>,
+    /// Free-form labels.
     pub tags: Option<Vec<String>>,
 }
 
 /// Chat completion response (OpenAI-compatible)
 #[derive(Debug, Clone, Serialize)]
 pub struct ChatCompletionResponse {
+    /// Identifier of this completion.
     pub id: String,
+    /// Object type of the response.
     pub object: String,
+    /// Creation time, in seconds since the Unix epoch.
     pub created: u64,
+    /// Name of the model that answered.
     pub model: String,
+    /// The generated alternatives.
     pub choices: Vec<ChatChoice>,
+    /// Token counts.
     pub usage: Option<Usage>,
     /// Contract execution metadata (only present when `output_contract` was used).
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -317,8 +340,11 @@ pub struct ChatCompletionResponse {
 /// Chat completion choice
 #[derive(Debug, Clone, Serialize)]
 pub struct ChatChoice {
+    /// Position of this choice in the response.
     pub index: usize,
+    /// The generated message.
     pub message: ChatMessage,
+    /// Why generation stopped, in OpenAI's vocabulary.
     pub finish_reason: String,
     /// `{"content": [...]}` when the request set `logprobs: true`; absent otherwise.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -328,6 +354,7 @@ pub struct ChatChoice {
 /// The `stream_options` request object.
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct StreamOptions {
+    /// Whether the stream ends with a chunk carrying token counts.
     #[serde(default)]
     pub include_usage: bool,
 }
@@ -358,8 +385,11 @@ fn usage_chunk(
 /// Token usage statistics
 #[derive(Debug, Clone, Serialize)]
 pub struct Usage {
+    /// Tokens in the prompt.
     pub prompt_tokens: usize,
+    /// Tokens generated.
     pub completion_tokens: usize,
+    /// Prompt and completion tokens together.
     pub total_tokens: usize,
 }
 

@@ -10,20 +10,28 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Deserialize)]
 #[serde(untagged)]
 pub enum EmbeddingInput {
+    /// A single text.
     One(String),
+    /// Several texts, answered in the same order.
     Many(Vec<String>),
     /// Token-id forms the OpenAI spec allows. Parsed only so they can be refused with a clear 400.
     Tokens(Vec<serde_json::Value>),
 }
 
+/// Body of a `/v1/embeddings` request.
 #[derive(Debug, Clone, Deserialize)]
 pub struct EmbeddingRequest {
+    /// Name of the embedding model to use.
     pub model: String,
+    /// The text or texts to embed.
     pub input: EmbeddingInput,
+    /// `"float"` (the default) or `"base64"`.
     #[serde(default)]
     pub encoding_format: Option<String>,
+    /// Requested output width; omitted means the model's native width.
     #[serde(default)]
     pub dimensions: Option<usize>,
+    /// The caller's end-user identifier, accepted for OpenAI compatibility.
     #[serde(default)]
     pub user: Option<String>,
 }
@@ -31,8 +39,11 @@ pub struct EmbeddingRequest {
 /// An OpenAI-shaped validation failure: HTTP status, `param`, message.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EmbeddingError {
+    /// Whether the request or the server is at fault.
     pub kind: ErrorKind,
+    /// The request field the error is about.
     pub param: &'static str,
+    /// Human-readable explanation.
     pub message: String,
 }
 
@@ -62,9 +73,12 @@ pub(crate) fn internal(message: impl Into<String>) -> EmbeddingError {
     }
 }
 
+/// How vectors are written in the response.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EncodingFormat {
+    /// A JSON array of numbers.
     Float,
+    /// A base64 string of the little-endian `f32` bytes.
     Base64,
 }
 
@@ -82,7 +96,9 @@ pub enum Pooling {
 /// The per-model row of the design note's pooling table. A model without a row is refused at load.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EmbeddingSpec {
+    /// How token vectors are combined.
     pub pooling: Pooling,
+    /// Whether the native-width output is L2-normalised.
     pub normalize: bool,
     /// Native output width.
     pub dim: usize,
@@ -94,17 +110,22 @@ pub struct EmbeddingSpec {
     pub matryoshka_layer_norm: bool,
     /// Per-request token cap and array-size cap; over either is a 400, never silent truncation.
     pub max_tokens: usize,
+    /// Most texts accepted in one request.
     pub max_items: usize,
 }
 
 /// A validated request.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Validated {
+    /// The texts to embed, in request order.
     pub texts: Vec<String>,
+    /// How to encode each vector.
     pub format: EncodingFormat,
+    /// Reduced width to produce; `None` means the native width.
     pub dimensions: Option<usize>,
 }
 
+/// Checks a request against the model's `spec`, before any inference.
 pub fn validate(req: &EmbeddingRequest, spec: &EmbeddingSpec) -> Result<Validated, EmbeddingError> {
     let format = parse_format(req.encoding_format.as_deref())?;
     let texts = parse_texts(&req.input, spec)?;
@@ -196,6 +217,7 @@ pub trait Embedder {
     /// Real tokenizer tokens including special tokens, WITHOUT running the model, so an over-long input
     /// is refused before any inference is spent on it.
     fn count_tokens(&self, text: &str) -> Result<usize, EmbeddingError>;
+    /// Runs the model on one text.
     fn embed(&self, text: &str) -> Result<Embedded, EmbeddingError>;
     /// Where this encoder runs (`"cpu"`, `"cuda:0"`), reported on `/v1/models`. A stub is the CPU.
     fn device_label(&self) -> String {
@@ -206,7 +228,9 @@ pub trait Embedder {
 /// A loaded embedding model: its pooling-table row and the encoder that follows it. The model registry
 /// holds one per embedding model; a chat entry has none.
 pub struct LoadedEmbedder {
+    /// How the model's output is pooled, normalised and limited.
     pub spec: EmbeddingSpec,
+    /// The encoder that runs the model.
     pub embedder: Box<dyn Embedder + Send + Sync>,
 }
 
@@ -281,31 +305,46 @@ pub fn encode_base64_f32(v: &[f32]) -> String {
     out
 }
 
+/// One vector, in the requested encoding.
 #[derive(Debug, Serialize)]
 #[serde(untagged)]
 pub enum EmbeddingValue {
+    /// Numbers, for `encoding_format: "float"`.
     Float(Vec<f32>),
+    /// Encoded bytes, for `encoding_format: "base64"`.
     Base64(String),
 }
 
+/// One entry of the response's `data` array.
 #[derive(Debug, Serialize)]
 pub struct EmbeddingObject {
+    /// Always `"embedding"`.
     pub object: &'static str,
+    /// Position of the matching text in the request.
     pub index: usize,
+    /// The vector.
     pub embedding: EmbeddingValue,
 }
 
+/// Token counts for a request.
 #[derive(Debug, Serialize)]
 pub struct EmbeddingUsage {
+    /// Tokens across all inputs, special tokens included.
     pub prompt_tokens: usize,
+    /// Same as `prompt_tokens`: embeddings generate no tokens.
     pub total_tokens: usize,
 }
 
+/// Body of a successful `/v1/embeddings` response.
 #[derive(Debug, Serialize)]
 pub struct EmbeddingResponse {
+    /// Always `"list"`.
     pub object: &'static str,
+    /// One vector per input.
     pub data: Vec<EmbeddingObject>,
+    /// Name of the model that produced the vectors.
     pub model: String,
+    /// Token counts.
     pub usage: EmbeddingUsage,
 }
 
