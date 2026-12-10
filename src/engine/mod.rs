@@ -10,6 +10,7 @@ pub mod context_compression;
 pub mod context_injection;
 pub mod conversation_history;
 pub mod decomposition;
+mod decomposition_branching;
 pub mod eos_monitor;
 pub mod eviction;
 pub mod knowledge_base;

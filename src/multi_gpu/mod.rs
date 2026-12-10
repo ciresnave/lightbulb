@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 pub mod config;
+mod parallelism;
 /// Multi-GPU inference support (M3.6)
 ///
 /// Provides tensor parallelism and pipeline parallelism for running large models

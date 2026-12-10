@@ -121,8 +121,8 @@ impl DeviceTopology {
     pub fn recommend_strategy(
         &self,
         model_size_bytes: usize,
-    ) -> Result<crate::multi_gpu::config::ParallelismMode> {
-        use crate::multi_gpu::config::ParallelismMode;
+    ) -> Result<crate::multi_gpu::parallelism::ParallelismMode> {
+        use crate::multi_gpu::parallelism::ParallelismMode;
 
         let num_gpus = self.devices.len();
         let total_memory = self.memory_available.iter().sum::<usize>();
@@ -555,7 +555,7 @@ mod tests {
     /// Fits on one device -> no parallelism.
     #[test]
     fn a_model_that_fits_on_one_device_needs_no_parallelism() {
-        use crate::multi_gpu::config::ParallelismMode;
+        use crate::multi_gpu::parallelism::ParallelismMode;
         let t = topology_with(1000, 4);
         assert_eq!(t.recommend_strategy(500).unwrap(), ParallelismMode::Single);
     }
@@ -563,7 +563,7 @@ mod tests {
     /// Fits across two -> tensor parallel over two.
     #[test]
     fn a_model_that_fits_on_two_devices_uses_tensor_parallelism() {
-        use crate::multi_gpu::config::ParallelismMode;
+        use crate::multi_gpu::parallelism::ParallelismMode;
         let t = topology_with(1000, 4);
         assert_eq!(
             t.recommend_strategy(1500).unwrap(),
@@ -574,7 +574,7 @@ mod tests {
     /// Needs more than two -> pipeline, capped at four stages.
     #[test]
     fn a_model_spanning_many_devices_uses_pipeline_capped_at_four_stages() {
-        use crate::multi_gpu::config::ParallelismMode;
+        use crate::multi_gpu::parallelism::ParallelismMode;
         let t = topology_with(1000, 8);
         assert_eq!(
             t.recommend_strategy(7500).unwrap(),
