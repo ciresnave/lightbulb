@@ -61,6 +61,12 @@ pub struct CompletionRequest {
     #[serde(default = "default_n")]
     pub n: usize,
 
+    /// OpenAI `best_of`, `1..=8`: generate this many candidates one after another and return the one with the
+    /// highest mean token log-probability. `usage.completion_tokens` counts every candidate. With `seed`,
+    /// candidate `i` (from 0) is sampled with `seed + i`.
+    #[serde(default)]
+    pub best_of: Option<usize>,
+
     /// Stop sequences. Accepts either shape the spec allows (a bare string
     /// or an array) — see [`crate::api::openai::chat::StopSequences`].
     #[serde(default)]
@@ -191,9 +197,37 @@ async fn completions_scoped(
     }
 }
 
+/// 400 text for a `best_of` outside `1..=MAX_CHAT_N`.
+fn validate_best_of(best_of: Option<usize>) -> Result<(), String> {
+    let max = crate::api::openai::chat::MAX_CHAT_N;
+    match best_of {
+        Some(k) if k == 0 || k > max => {
+            Err(format!("`best_of` must be between 1 and {max}, got {k}"))
+        }
+        _ => Ok(()),
+    }
+}
+
+/// A candidate's rank under `best_of`: the mean log-probability of its tokens. A candidate with none ranks last.
+fn mean_logprob(logprobs: &[crate::engine::model_runner::TokenLogprob]) -> f32 {
+    if logprobs.is_empty() {
+        return f32::NEG_INFINITY;
+    }
+    logprobs.iter().map(|t| t.logprob).sum::<f32>() / logprobs.len() as f32
+}
+
 /// 400 for `n` / `top_p` / penalty values this server cannot honour.
 fn reject_unsupported(request: &CompletionRequest) -> Option<Response> {
     if let Err(msg) = validate_completion_logprobs(request) {
+        return Some(
+            (
+                StatusCode::BAD_REQUEST,
+                Json(serde_json::json!({"error": msg})),
+            )
+                .into_response(),
+        );
+    }
+    if let Err(msg) = validate_best_of(request.best_of) {
         return Some(
             (
                 StatusCode::BAD_REQUEST,
@@ -302,28 +336,46 @@ async fn create_completion(
     // special tokens and the tokenizer must add them. The chat endpoint's
     // templated prompts take the opposite answer — see
     // `chat::build_prompt`'s docs.
-    let result = crate::api::openai::chat::run_inference_once(
-        &tx,
-        &state.queue_depth,
-        crate::api::openai::chat::BuiltPrompt::raw(prompt_text.clone()),
-        max_new_tokens,
-        crate::api::openai::chat::Sampling {
-            temperature,
-            seed: request.seed.map(|s| s as u64),
-            extras: crate::engine::model_runner::SamplingExtras {
-                logprobs: request.logprobs.map(|n| n as usize),
-                ..crate::api::openai::chat::sampling_extras(
-                    request.top_p,
-                    request.presence_penalty,
-                    request.frequency_penalty,
-                    &request.extra_sampling,
-                )
+    let candidates = request.best_of.unwrap_or(1);
+    // Ranking needs log-probabilities even when the client did not ask to see them.
+    let wanted_logprobs = request
+        .logprobs
+        .map(|n| n as usize)
+        .or((candidates > 1).then_some(0));
+    let mut best: Option<crate::engine::model_runner::CompletionResult> = None;
+    let mut completion_tokens = 0;
+    for i in 0..candidates {
+        let candidate = crate::api::openai::chat::run_inference_once(
+            &tx,
+            &state.queue_depth,
+            crate::api::openai::chat::BuiltPrompt::raw(prompt_text.clone()),
+            max_new_tokens,
+            crate::api::openai::chat::Sampling {
+                temperature,
+                seed: request.seed.map(|s| (s as u64).wrapping_add(i as u64)),
+                extras: crate::engine::model_runner::SamplingExtras {
+                    logprobs: wanted_logprobs,
+                    ..crate::api::openai::chat::sampling_extras(
+                        request.top_p,
+                        request.presence_penalty,
+                        request.frequency_penalty,
+                        &request.extra_sampling,
+                    )
+                },
             },
-        },
-        state.config.request_timeout_ms,
-        priority,
-    )
-    .await?;
+            state.config.request_timeout_ms,
+            priority,
+        )
+        .await?;
+        completion_tokens += candidate.completion_tokens;
+        if best
+            .as_ref()
+            .is_none_or(|b| mean_logprob(&candidate.logprobs) > mean_logprob(&b.logprobs))
+        {
+            best = Some(candidate);
+        }
+    }
+    let result = best.ok_or_else(|| anyhow::anyhow!("no completion was generated"))?;
 
     // Stop-sequence truncation applies to the GENERATED continuation only,
     // before `echo` concatenation — a stop string that happens to occur in
@@ -373,8 +425,8 @@ async fn create_completion(
         }],
         usage: Some(Usage {
             prompt_tokens: result.prompt_tokens,
-            completion_tokens: result.completion_tokens,
-            total_tokens: result.prompt_tokens + result.completion_tokens,
+            completion_tokens,
+            total_tokens: result.prompt_tokens + completion_tokens,
         }),
     })
 }
@@ -501,6 +553,91 @@ mod tests {
             asked
         });
         (tx, runner)
+    }
+
+    /// Each job's seed and requested alternatives count, in arrival order.
+    type SeenJobs = Vec<(Option<u64>, Option<usize>)>;
+
+    /// A stub runner that answers job `i` with the text `"c{i}"`, two tokens and the `i`th log-probability, and
+    /// returns each job's seed and requested alternatives count.
+    fn ranked_runner(
+        scores: &'static [f32],
+    ) -> (
+        std::sync::mpsc::SyncSender<crate::engine::model_runner::InferenceJob>,
+        std::thread::JoinHandle<SeenJobs>,
+    ) {
+        use crate::engine::model_runner::{
+            CompletionResult, FinishReason, InferenceJob, ResponseMode, TokenLogprob,
+        };
+        let (tx, rx) = std::sync::mpsc::sync_channel::<InferenceJob>(32);
+        let runner = std::thread::spawn(move || {
+            let mut jobs = Vec::new();
+            while let Ok(job) = rx.recv() {
+                let i = jobs.len();
+                jobs.push((job.seed, job.extras.logprobs));
+                let text = format!("c{i}");
+                if let ResponseMode::Complete(resp) = job.response_mode {
+                    let _ = resp.send(Ok(CompletionResult {
+                        text: text.clone(),
+                        prompt_tokens: 1,
+                        completion_tokens: 2,
+                        finish_reason: FinishReason::Stop,
+                        logprobs: vec![TokenLogprob {
+                            token: text.clone(),
+                            text_len: text.len(),
+                            logprob: scores[i],
+                            top: Vec::new(),
+                        }],
+                    }));
+                }
+            }
+            jobs
+        });
+        (tx, runner)
+    }
+
+    #[tokio::test]
+    async fn best_of_returns_the_highest_scoring_candidate_and_counts_every_one() {
+        let (tx, runner) = ranked_runner(&[-2.0, -0.5, -1.0]);
+        let state = state_with_runner(Some(tx));
+        let request = ask_completion(serde_json::json!({"best_of": 3, "seed": 10}));
+
+        let response = create_completion(state, request, crate::engine::Priority::Normal)
+            .await
+            .unwrap();
+
+        assert_eq!(response.choices.len(), 1);
+        assert_eq!(response.choices[0].text, "c1");
+        // Not asked for, so not returned, though ranking used them.
+        assert!(response.choices[0].logprobs.is_none());
+        let usage = response.usage.unwrap();
+        assert_eq!(
+            (
+                usage.prompt_tokens,
+                usage.completion_tokens,
+                usage.total_tokens
+            ),
+            (1, 6, 7)
+        );
+        assert_eq!(
+            runner.join().unwrap(),
+            vec![
+                (Some(10), Some(0)),
+                (Some(11), Some(0)),
+                (Some(12), Some(0))
+            ]
+        );
+    }
+
+    #[test]
+    fn best_of_outside_its_range_is_a_400() {
+        for bad in [0, crate::api::openai::chat::MAX_CHAT_N + 1] {
+            let request = ask_completion(serde_json::json!({"best_of": bad}));
+            let rejected = reject_unsupported(&request).expect("rejected");
+            assert_eq!(rejected.status(), StatusCode::BAD_REQUEST, "best_of={bad}");
+        }
+        let request = ask_completion(serde_json::json!({"best_of": 1}));
+        assert!(reject_unsupported(&request).is_none());
     }
 
     fn ask_completion(extra: serde_json::Value) -> CompletionRequest {

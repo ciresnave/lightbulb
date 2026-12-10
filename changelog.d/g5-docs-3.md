@@ -1,4 +1,4 @@
-kind: docs, fix: more public items documented; `dequantize_tensor` accepts input at any address
+kind: **BREAKING**: `CompletionRequest` gains `best_of`; more public items documented; `dequantize_tensor` accepts input at any address
 ---
 Doc comments for the public items of the GGUF parser, the model-runner types, adaptive provider selection, checkpoint
 metadata, the context cache and connection pool, the `/v1/completions` response types, the quantization formats,
@@ -16,3 +16,8 @@ the data is always returned as an error. Both have tests; the alignment test fai
 
 `ModelMemoryProfile::total_bytes_per_request` is deprecated: it returns the same value as
 `kv_cache_bytes_per_request` (ROADMAP G6).
+
+`/v1/completions` honours `best_of` (`1..=8`, otherwise a 400; it was silently ignored): that many candidates are
+generated one after another and the one with the highest mean token log-probability is returned.
+`usage.completion_tokens` counts all of them. Breaking only for code that builds the public `CompletionRequest`
+struct field by field (ROADMAP A5). Tested against a stub runner, not a real model.
