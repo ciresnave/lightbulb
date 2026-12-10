@@ -251,10 +251,12 @@ impl PagedGeometry {
         self.kv
     }
 
+    /// Tokens per block.
     pub fn block_size(&self) -> usize {
         self.kv.block_size
     }
 
+    /// Model layers, each with its own K and V storage per block.
     pub fn n_layers(&self) -> usize {
         self.kv.n_layers
     }
@@ -333,16 +335,22 @@ pub fn floor_align_prefix(match_len: usize, block_size: usize) -> (usize, usize)
 /// `blocks_required` and `capacity`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AdmissionDecision {
+    /// The tokens fit in the free blocks left after the reserve.
     Admit {
+        /// New blocks the request will take.
         blocks_needed: usize,
     },
+    /// The tokens would need more blocks than are free after the reserve.
     Reject {
+        /// New blocks the request would take.
         blocks_needed: usize,
+        /// Free blocks minus the reserve, never below 0.
         blocks_available: usize,
     },
 }
 
 impl AdmissionDecision {
+    /// Whether this is [`AdmissionDecision::Admit`].
     pub fn is_admit(&self) -> bool {
         matches!(self, AdmissionDecision::Admit { .. })
     }
@@ -359,10 +367,12 @@ pub struct PagedAdmission {
 }
 
 impl PagedAdmission {
+    /// A policy that keeps `reserve_blocks` free blocks out of reach of new admissions.
     pub fn new(reserve_blocks: usize) -> Self {
         Self { reserve_blocks }
     }
 
+    /// Blocks held back from new admissions.
     pub fn reserve_blocks(&self) -> usize {
         self.reserve_blocks
     }
@@ -416,8 +426,11 @@ impl PagedAdmission {
 /// saved work.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct BlockPrefixStats {
+    /// Lookups that found at least one shareable block.
     pub hits: usize,
+    /// Lookups that found none.
     pub misses: usize,
+    /// Index entries ever added by `record`; never decreases.
     pub blocks_indexed: usize,
     /// Tokens genuinely served from a donor's blocks (always a multiple of
     /// `block_size`).
@@ -495,6 +508,11 @@ pub struct BlockPrefixIndexFor<D> {
 pub type BlockPrefixIndex = BlockPrefixIndexFor<SessionHandle>;
 
 impl<D: Copy + Eq + std::hash::Hash + std::fmt::Debug> BlockPrefixIndexFor<D> {
+    /// An empty, unseeded index over blocks of `block_size` tokens.
+    ///
+    /// # Panics
+    ///
+    /// If `block_size` is 0.
     pub fn new(block_size: usize) -> Self {
         assert!(block_size > 0, "block_size must be > 0");
         Self {
@@ -513,10 +531,12 @@ impl<D: Copy + Eq + std::hash::Hash + std::fmt::Debug> BlockPrefixIndexFor<D> {
         s
     }
 
+    /// Tokens per block.
     pub fn block_size(&self) -> usize {
         self.block_size
     }
 
+    /// Counters accumulated since the index was created.
     pub fn stats(&self) -> BlockPrefixStats {
         self.stats
     }
@@ -528,6 +548,7 @@ impl<D: Copy + Eq + std::hash::Hash + std::fmt::Debug> BlockPrefixIndexFor<D> {
         self.by_hash.len()
     }
 
+    /// Whether the index holds no entries.
     pub fn is_empty(&self) -> bool {
         self.by_hash.is_empty()
     }
@@ -678,6 +699,7 @@ impl<D: Copy + Eq + std::hash::Hash + std::fmt::Debug> BlockPrefixIndexFor<D> {
         self.donor_refs.get(&s).copied().unwrap_or(0) > 0
     }
 
+    /// Every donor still referenced by an entry, ordered by its `Debug` form.
     pub fn donors(&self) -> Vec<D> {
         let mut v: Vec<D> = self
             .donor_refs
@@ -881,6 +903,7 @@ pub struct EvictionPlan {
 }
 
 impl EvictionPlan {
+    /// Whether the plan evicts no blocks.
     pub fn is_empty(&self) -> bool {
         self.blocks.is_empty()
     }
@@ -906,6 +929,7 @@ pub struct SpanBlockMap {
 }
 
 impl SpanBlockMap {
+    /// A mapper for pools of geometry `geom`.
     pub fn new(geom: PagedGeometry) -> Self {
         Self { geom }
     }
@@ -1350,17 +1374,20 @@ pub fn h2o_block_scores(
 /// `read_block` / `write_block` plus the pure `core_mut().evict_blocks` /
 /// `core_mut().restore`.
 pub trait BlockPlane {
+    /// The pool's geometry.
     fn plane_geometry(&self) -> KvGeometry;
     /// The pure block allocator — read view.
     fn blocks(&self) -> &KvBlockPool;
     /// The pure block allocator — the view Fuel mutates through.
     fn blocks_mut(&mut self) -> &mut KvBlockPool;
+    /// The K or V contents of physical block `phys` in `layer`.
     fn read_block_f32(
         &self,
         layer: usize,
         kind: BlockKind,
         phys: PhysBlockId,
     ) -> Result<Vec<f32>, PolicyError>;
+    /// Overwrite the K or V contents of physical block `phys` in `layer` with `data`.
     fn write_block_f32(
         &self,
         layer: usize,
@@ -1414,13 +1441,16 @@ impl BlockPlane for DeviceKvPool {
 #[derive(Debug)]
 pub struct DemotionTicket {
     handle: Externalized,
+    /// Logical blocks that were detached from the pool.
     pub freed: Vec<usize>,
+    /// Logical blocks left resident because another session references them.
     pub still_shared: Vec<usize>,
     /// `(logical block index, store key)` — one entry per **freed** block only.
     pub keys: Vec<(usize, String)>,
 }
 
 impl DemotionTicket {
+    /// The logical blocks whose bytes were written to the store.
     pub fn bytes_stored_for(&self) -> Vec<usize> {
         self.keys.iter().map(|(b, _)| *b).collect()
     }
