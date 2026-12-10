@@ -129,6 +129,7 @@ pub struct ContextInjection {
 }
 
 impl ContextInjection {
+    /// A non-essential injection with priority 50 and no metadata.
     pub fn new(content: String, position: InjectionPosition, source: String) -> Self {
         Self {
             content,
@@ -140,16 +141,20 @@ impl ContextInjection {
         }
     }
 
+    /// Sets the priority; higher is merged first.
     pub fn with_priority(mut self, priority: u32) -> Self {
         self.priority = priority;
         self
     }
 
+    /// Adds a metadata entry, replacing any with the same key.
     pub fn with_metadata(mut self, key: String, value: String) -> Self {
         self.metadata.insert(key, value);
         self
     }
 
+    /// Marks the injection essential: if it does not fit the manager's size budget,
+    /// merging fails instead of dropping it.
     pub fn as_essential(mut self) -> Self {
         self.essential = true;
         self
@@ -187,6 +192,8 @@ pub struct ProviderConfig {
 }
 
 impl ProviderConfig {
+    /// An enabled provider with no triggers (so every query activates it), a 100 ms
+    /// timeout and a 10,000-byte context size.
     pub fn new(id: String) -> Self {
         Self {
             id,
@@ -199,26 +206,34 @@ impl ProviderConfig {
         }
     }
 
+    /// Sets the timeout. [`ContextManager`] does not enforce it.
     pub fn with_timeout(mut self, timeout: Duration) -> Self {
         self.timeout = timeout;
         self
     }
 
+    /// Sets the maximum context size in bytes. [`ContextManager`] does not enforce
+    /// it; only the manager's total budget is applied.
     pub fn with_max_size(mut self, max_size: usize) -> Self {
         self.max_context_size = max_size;
         self
     }
 
+    /// Adds a trigger intent. Once any is set, the query's intent must be one of
+    /// them.
     pub fn with_trigger_intent(mut self, intent: QueryIntent) -> Self {
         self.trigger_intents.push(intent);
         self
     }
 
+    /// Adds a trigger keyword. Once any is set, the query must contain one of them,
+    /// ignoring case.
     pub fn with_trigger_keyword(mut self, keyword: String) -> Self {
         self.trigger_keywords.push(keyword);
         self
     }
 
+    /// Sets a custom configuration parameter.
     pub fn with_param(mut self, key: String, value: String) -> Self {
         self.params.insert(key, value);
         self
@@ -274,6 +289,7 @@ pub struct ProviderResult {
 }
 
 impl ProviderResult {
+    /// The result of a provider that succeeded.
     pub fn success(
         provider_id: String,
         injections: Vec<ContextInjection>,
@@ -288,6 +304,7 @@ impl ProviderResult {
         }
     }
 
+    /// The result of a provider that failed, with no injections.
     pub fn failure(provider_id: String, error: String, execution_time_ms: u64) -> Self {
         Self {
             provider_id,
@@ -331,6 +348,7 @@ pub struct StaticContextProvider {
 }
 
 impl StaticContextProvider {
+    /// A provider with no keywords registered.
     pub fn new(id: String) -> Self {
         Self {
             config: ProviderConfig::new(id),
@@ -338,12 +356,16 @@ impl StaticContextProvider {
         }
     }
 
+    /// Injects `injection` when the query contains `keyword`, ignoring case, and adds
+    /// `keyword` to the trigger keywords.
     pub fn add_context(mut self, keyword: String, injection: ContextInjection) -> Self {
         self.config = self.config.with_trigger_keyword(keyword.clone());
         self.context_map.insert(keyword, injection);
         self
     }
 
+    /// Replaces the configuration, including the trigger keywords that
+    /// [`add_context`](Self::add_context) added so far.
     pub fn with_config(mut self, config: ProviderConfig) -> Self {
         self.config = config;
         self
@@ -386,6 +408,8 @@ pub struct CrateApiProvider {
 }
 
 impl CrateApiProvider {
+    /// A provider with no documentation loaded, activated by definition and
+    /// procedure queries.
     pub fn new() -> Self {
         let config = ProviderConfig::new("crate_api_loader".to_string())
             .with_trigger_intent(QueryIntent::Definition)
@@ -398,6 +422,7 @@ impl CrateApiProvider {
         }
     }
 
+    /// Injects `docs` when the query contains `crate_name`, ignoring case.
     pub fn add_crate_docs(mut self, crate_name: String, docs: String) -> Self {
         self.docs_cache.insert(crate_name, docs);
         self
@@ -468,6 +493,7 @@ pub struct ContextManager {
 }
 
 impl ContextManager {
+    /// A manager with no providers and a total context budget of 100,000 bytes.
     pub fn new() -> Self {
         Self {
             providers: HashMap::new(),
@@ -475,6 +501,8 @@ impl ContextManager {
         }
     }
 
+    /// Sets the total size, in bytes, that [`merge_contexts`](Self::merge_contexts)
+    /// allows.
     pub fn with_max_total_size(mut self, max_size: usize) -> Self {
         self.max_total_context_size = max_size;
         self

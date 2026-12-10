@@ -36,9 +36,13 @@ use crate::engine::query_analysis::{AnalyzedQuery, QueryIntent};
 /// Request priority levels
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Priority {
+    /// Lowest priority
     Low = 0,
+    /// The default
     Normal = 1,
+    /// Above normal
     High = 2,
+    /// Highest priority
     Critical = 3,
 }
 
@@ -170,6 +174,7 @@ pub struct RequestMetadata {
 }
 
 impl RequestMetadata {
+    /// Metadata at normal priority with no tags, hints, flags or episode.
     pub fn new(request_id: String) -> Self {
         Self {
             request_id,
@@ -182,26 +187,31 @@ impl RequestMetadata {
         }
     }
 
+    /// Sets the priority.
     pub fn with_priority(mut self, priority: Priority) -> Self {
         self.priority = priority;
         self
     }
 
+    /// Adds a routing tag.
     pub fn add_tag(mut self, tag: RequestTag) -> Self {
         self.tags.insert(tag);
         self
     }
 
+    /// Appends a context hint.
     pub fn add_context_hint(mut self, hint: String) -> Self {
         self.context_hints.push(hint);
         self
     }
 
+    /// Adds an ethical flag.
     pub fn add_ethical_flag(mut self, flag: EthicalFlag) -> Self {
         self.ethical_flags.insert(flag);
         self
     }
 
+    /// Sets the episode this request belongs to.
     pub fn with_episode_id(mut self, episode_id: String) -> Self {
         self.episode_id = Some(episode_id);
         self
@@ -238,7 +248,10 @@ impl RequestMetadata {
 
 /// Pipeline or model identifier
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct PipelineId(pub String);
+pub struct PipelineId(
+    /// The identifier text
+    pub String,
+);
 
 impl fmt::Display for PipelineId {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -263,6 +276,7 @@ pub struct RoutingDecision {
 }
 
 impl RoutingDecision {
+    /// A decision with no matched tags.
     pub fn new(pipeline_id: PipelineId, confidence: f64, reason: String) -> Self {
         Self {
             pipeline_id,
@@ -272,6 +286,7 @@ impl RoutingDecision {
         }
     }
 
+    /// Sets the tags that led to this decision.
     pub fn with_matched_tags(mut self, tags: HashSet<RequestTag>) -> Self {
         self.matched_tags = tags;
         self
@@ -307,6 +322,7 @@ struct RoutingRule {
 }
 
 impl RoutingPolicy {
+    /// A policy with no rules, which routes everything to `default_pipeline`.
     pub fn new(name: String, default_pipeline: PipelineId) -> Self {
         Self {
             name,
@@ -420,6 +436,7 @@ pub struct ConstraintValidator {
 }
 
 impl ConstraintValidator {
+    /// A validator that blocks no tags and enforces the ethical flags.
     pub fn new() -> Self {
         Self {
             enforce_ethical: true,
@@ -427,11 +444,14 @@ impl ConstraintValidator {
         }
     }
 
+    /// Sets whether requests flagged `Harmful`, `HateSpeech` or `Violence` are
+    /// rejected. Other flags never cause rejection.
     pub fn with_ethical_enforcement(mut self, enforce: bool) -> Self {
         self.enforce_ethical = enforce;
         self
     }
 
+    /// Rejects requests carrying `tag`.
     pub fn block_tag(mut self, tag: RequestTag) -> Self {
         self.blocked_tags.insert(tag);
         self
@@ -487,6 +507,7 @@ pub struct MetadataScheduler {
 }
 
 impl MetadataScheduler {
+    /// A scheduler with episode logging off.
     pub fn new(policy: RoutingPolicy, validator: ConstraintValidator) -> Self {
         Self {
             policy,
@@ -495,6 +516,8 @@ impl MetadataScheduler {
         }
     }
 
+    /// Sets whether requests with an episode id are logged, as a `tracing` debug
+    /// event.
     pub fn with_episode_logging(mut self, enabled: bool) -> Self {
         self.log_episodes = enabled;
         self

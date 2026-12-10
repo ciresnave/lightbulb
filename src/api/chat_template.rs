@@ -259,7 +259,9 @@ fn generation_tags_as_with(source: &str) -> Cow<'_, str> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Resolution {
+    /// A sidecar file beside the checkpoint that records itself as the source.
     Sidecar,
+    /// The `chat_template` field of the checkpoint's `tokenizer_config.json`.
     TokenizerConfig,
     /// Read from the `.gguf` file's own embedded metadata
     /// (`tokenizer.chat_template`). For a single-file checkpoint this is the
@@ -271,8 +273,11 @@ pub enum Resolution {
     /// from file metadata as having come from a JSON file is the quiet kind of
     /// wrong the sidecar's `evidence` field was introduced to prevent.
     GgufMetadata,
+    /// Inferred from marker tokens in the checkpoint's added vocabulary.
     VocabSignature,
+    /// A heuristic match of the model's path against known families.
     Registry,
+    /// Chosen by a `lightbulb-probe` run and saved in a sidecar.
     Probe,
     /// No template found. The caller falls back to the legacy join and logs.
     None,
@@ -285,15 +290,20 @@ pub enum Resolution {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct TemplateKwargs {
+    /// The template's `enable_thinking` variable.
     #[serde(default)]
     pub enable_thinking: Option<bool>,
+    /// The template's `preserve_thinking` variable.
     #[serde(default)]
     pub preserve_thinking: Option<bool>,
 }
 
+/// A chat template and how it was found.
 #[derive(Debug, Clone)]
 pub struct ChatTemplate {
+    /// The Jinja template text.
     pub source: String,
+    /// The tier that produced it.
     pub resolved_by: Resolution,
 }
 
@@ -540,18 +550,23 @@ fn optional_bool(v: Option<bool>) -> minijinja::Value {
     v.map_or(minijinja::Value::UNDEFINED, minijinja::Value::from)
 }
 
+/// File name of a template sidecar; see [`sidecar_path`] for where it lives.
 pub const SIDECAR_NAME: &str = "lightbulb-chat-template.json";
 
 /// A template pinned to a checkpoint on disk, with the reasoning that produced
 /// it.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Sidecar {
+    /// The Jinja template text.
     pub template: String,
+    /// How the template was originally chosen.
     pub resolved_by: Resolution,
     /// What justified the choice, in prose. Load-bearing: without it a guess
     /// and a measurement look the same on disk.
     pub evidence: String,
+    /// When it was chosen; `lightbulb-probe` writes RFC 3339 UTC.
     pub resolved_at: String,
+    /// Fingerprint of the checkpoint the template belongs to. A sidecar whose value does not match is ignored.
     pub model_fingerprint: String,
 }
 
@@ -949,6 +964,7 @@ pub fn sidecar_path(model_path: &Path) -> std::path::PathBuf {
     }
 }
 
+/// Write `sc` as pretty-printed JSON to [`sidecar_path`], replacing any sidecar already there.
 pub fn write_sidecar(model_path: &Path, sc: &Sidecar) -> anyhow::Result<()> {
     let json = serde_json::to_string_pretty(sc)?;
     std::fs::write(sidecar_path(model_path), json)?;
@@ -1217,7 +1233,9 @@ pub fn resolve(model_dir: &Path) -> ChatTemplate {
 /// checkpoint.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SpecialTokens {
+    /// Beginning-of-sequence token text.
     pub bos: String,
+    /// End-of-sequence token text.
     pub eos: String,
 }
 
@@ -1408,7 +1426,9 @@ pub fn special_tokens(model_path: &Path) -> SpecialTokens {
 /// `bos`/`eos` from somewhere, which in practice means a literal.
 #[derive(Debug, Clone)]
 pub struct ResolvedTemplate {
+    /// The template.
     pub template: ChatTemplate,
+    /// The special tokens of the same checkpoint.
     pub tokens: SpecialTokens,
 }
 
@@ -1546,6 +1566,7 @@ pub fn resolve_for_serving(model_path: &Path) -> Option<std::sync::Arc<ResolvedT
 /// One candidate's result from a probe run.
 #[derive(Debug, Clone)]
 pub struct ProbeRow {
+    /// Name of the candidate template.
     pub candidate: &'static str,
     /// The template source that produced this row.
     ///
@@ -1558,6 +1579,7 @@ pub struct ProbeRow {
     pub source: &'static str,
     /// Did generation stop on EOS rather than exhaust its budget?
     pub stopped_on_eos: bool,
+    /// Tokens the model produced with this candidate.
     pub tokens_generated: usize,
     /// First line of what the model produced, for the operator to eyeball.
     ///
