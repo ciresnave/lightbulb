@@ -24,3 +24,5 @@ struct field by field (ROADMAP A5). Tested against a stub runner, not a real mod
 
 Test-only: output contracts now run in CI through a real model runner on a synthetic checkpoint, as does a check that a longer prefill predicts what the decode steps predicted (ROADMAP C1); ragged-length batches are checked
 against solo runs (ROADMAP C2).
+
+`serde` is updated to 1.0.230; 1.0.229 was yanked.

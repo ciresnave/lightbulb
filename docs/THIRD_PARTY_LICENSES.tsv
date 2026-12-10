@@ -466,10 +466,10 @@ security-framework-sys@2.17.0		X									X
 selectors@0.38.0													X			
 semver@1.0.28		X									X					
 seq-macro@0.3.6		X									X					
-serde@1.0.229		X									X					
+serde@1.0.230		X									X					
 serde-untagged@0.1.9		X									X					
-serde_core@1.0.229		X									X					
-serde_derive@1.0.229		X									X					
+serde_core@1.0.230		X									X					
+serde_derive@1.0.230		X									X					
 serde_json@1.0.157		X									X					
 serde_path_to_error@0.1.20		X									X					
 serde_plain@1.0.2		X									X					
