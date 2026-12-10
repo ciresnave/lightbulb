@@ -1,13 +1,9 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! Production-ready context providers with real implementations.
+//! Context providers with caching and rate limiting. None of them reaches an outside system yet:
 //!
-//! This module provides production-quality implementations of context providers:
-//! - EmbeddingProvider: Real sentence embeddings (not placeholder vectors)
-//! - WebSearchProvider: External web search API integration  
-//! - FileWatcherProvider: Monitor file changes for code context
-//!
-//! These providers are designed for real-world use with error handling,
-//! caching, rate limiting, and performance optimization.
+//! - [`EmbeddingProvider`]: placeholder vectors derived from a hash of the text, not model embeddings
+//! - [`WebSearchProvider`]: mock search results; no search API is called
+//! - [`FileWatcherProvider`]: reports file changes the caller records; it does not watch files
 
 use crate::engine::context_injection::{
     ContextError, ContextInjection, ContextProvider, InjectionPosition, ProviderConfig,
@@ -25,9 +21,13 @@ use std::time::{Duration, SystemTime};
 /// Configuration for embedding model.
 #[derive(Debug, Clone)]
 pub struct EmbeddingConfig {
+    /// Name of the embedding model. Informational: no model is loaded from it.
     pub model_name: String,
+    /// Length of each generated vector.
     pub dimension: usize,
+    /// Most entries kept in the cache; the oldest is evicted to make room.
     pub cache_size: usize,
+    /// How long a cached vector is reused before it is regenerated.
     pub cache_ttl: Duration,
 }
 
@@ -57,13 +57,14 @@ impl CachedEmbedding {
     }
 }
 
-/// Production embedding provider with caching.
+/// Placeholder embedding provider with caching; see [`embed`](Self::embed).
 pub struct EmbeddingProvider {
     config: EmbeddingConfig,
     cache: Arc<Mutex<HashMap<String, CachedEmbedding>>>,
 }
 
 impl EmbeddingProvider {
+    /// Creates a provider with an empty cache.
     pub fn new(config: EmbeddingConfig) -> Self {
         Self {
             config,
@@ -71,6 +72,10 @@ impl EmbeddingProvider {
         }
     }
 
+    /// Returns the unit-length vector for `text`, from the cache when it has not expired.
+    ///
+    /// The vector is derived from a hash of the text, so it carries no meaning: similar texts do
+    /// not get similar vectors. The current implementation never returns an error.
     pub fn embed(&self, text: &str) -> Result<Vec<f32>, String> {
         // Check cache
         {
@@ -136,6 +141,7 @@ impl EmbeddingProvider {
         vec
     }
 
+    /// Cosine similarity of `a` and `b`; 0.0 if their lengths differ or either has zero norm.
     pub fn cosine_similarity(&self, a: &[f32], b: &[f32]) -> f32 {
         if a.len() != b.len() {
             return 0.0;
@@ -150,10 +156,13 @@ impl EmbeddingProvider {
         }
     }
 
+    /// Drops every cached vector.
     pub fn clear_cache(&self) {
         self.cache.lock().unwrap().clear();
     }
 
+    /// Returns `(entries, expired)`: how many vectors are cached and how many of those are past
+    /// their time to live.
     pub fn cache_stats(&self) -> (usize, usize) {
         let cache = self.cache.lock().unwrap();
         let total = cache.len();
@@ -169,12 +178,19 @@ impl EmbeddingProvider {
 // Web Search Provider
 // ============================================================================
 
+/// Configuration for [`WebSearchProvider`]. Only `max_results` and `rate_limit` have an effect:
+/// no request is sent to any search API.
 #[derive(Debug, Clone)]
 pub struct WebSearchConfig {
+    /// Search API endpoint. Not used yet.
     pub api_url: String,
+    /// Search API key. Not used yet.
     pub api_key: Option<String>,
+    /// Most results returned for one query.
     pub max_results: usize,
+    /// Request timeout. Not used yet.
     pub timeout: Duration,
+    /// Most uncached searches allowed in any 60 second window.
     pub rate_limit: usize,
 }
 
@@ -190,11 +206,16 @@ impl Default for WebSearchConfig {
     }
 }
 
+/// One web search hit.
 #[derive(Debug, Clone)]
 pub struct SearchResult {
+    /// Page title.
     pub title: String,
+    /// Short excerpt of the page.
     pub snippet: String,
+    /// Page address.
     pub url: String,
+    /// How well the hit matches the query; higher is better.
     pub relevance_score: f32,
 }
 
@@ -236,6 +257,8 @@ impl RateLimiter {
     }
 }
 
+/// Context provider that adds web search results to a prompt. The results are currently
+/// mock data.
 pub struct WebSearchProvider {
     config: WebSearchConfig,
     provider_config: ProviderConfig,
@@ -244,6 +267,7 @@ pub struct WebSearchProvider {
 }
 
 impl WebSearchProvider {
+    /// Creates a provider with an empty cache and an unused rate-limit window.
     pub fn new(config: WebSearchConfig) -> Self {
         let provider_config = ProviderConfig::new("WebSearchProvider".to_string());
         Self {
@@ -257,6 +281,8 @@ impl WebSearchProvider {
         }
     }
 
+    /// Returns the results for `query`. A cached query is answered without counting against the
+    /// rate limit; otherwise this returns an error once the limit is reached.
     pub fn search(&self, query: &str) -> Result<Vec<SearchResult>, String> {
         {
             let cache = self.cache.lock().unwrap();
@@ -305,6 +331,7 @@ impl WebSearchProvider {
         Ok(results.into_iter().take(self.config.max_results).collect())
     }
 
+    /// Drops every cached query result.
     pub fn clear_cache(&self) {
         self.cache.lock().unwrap().clear();
     }
@@ -360,26 +387,40 @@ impl ContextProvider for WebSearchProvider {
 // File Watcher Provider
 // ============================================================================
 
+/// One file change reported to [`FileWatcherProvider`].
 #[derive(Debug, Clone)]
 pub struct FileChange {
+    /// The file that changed.
     pub path: PathBuf,
+    /// What happened to the file.
     pub change_type: FileChangeType,
+    /// When the change happened.
     pub timestamp: SystemTime,
+    /// Excerpt of the new content; empty for none.
     pub content_preview: String,
 }
 
+/// Kind of file change.
 #[derive(Debug, Clone, PartialEq)]
 pub enum FileChangeType {
+    /// The file was created.
     Created,
+    /// The file's content changed.
     Modified,
+    /// The file was removed.
     Deleted,
 }
 
+/// Configuration for [`FileWatcherProvider`].
 #[derive(Debug, Clone)]
 pub struct FileWatcherConfig {
+    /// Paths meant to be watched. Not used yet.
     pub watch_paths: Vec<PathBuf>,
+    /// File extensions of interest. Not used yet: recorded changes are not filtered.
     pub extensions: Vec<String>,
+    /// Most changes kept; older ones are dropped.
     pub max_history: usize,
+    /// Whether content previews are included in the injected context.
     pub include_content: bool,
 }
 
@@ -394,6 +435,8 @@ impl Default for FileWatcherConfig {
     }
 }
 
+/// Context provider that adds recent file changes to a prompt. It does not watch the file
+/// system itself: callers report changes with [`record_change`](Self::record_change).
 pub struct FileWatcherProvider {
     config: FileWatcherConfig,
     provider_config: ProviderConfig,
@@ -401,6 +444,7 @@ pub struct FileWatcherProvider {
 }
 
 impl FileWatcherProvider {
+    /// Creates a provider with an empty history.
     pub fn new(config: FileWatcherConfig) -> Self {
         let provider_config = ProviderConfig::new("FileWatcherProvider".to_string());
         Self {
@@ -410,6 +454,7 @@ impl FileWatcherProvider {
         }
     }
 
+    /// Appends a change, dropping the oldest once `max_history` is exceeded.
     pub fn record_change(&self, change: FileChange) {
         let mut changes = self.recent_changes.lock().unwrap();
         changes.push_back(change);
@@ -418,11 +463,13 @@ impl FileWatcherProvider {
         }
     }
 
+    /// Returns up to `limit` changes, most recently recorded first.
     pub fn get_recent_changes(&self, limit: usize) -> Vec<FileChange> {
         let changes = self.recent_changes.lock().unwrap();
         changes.iter().rev().take(limit).cloned().collect()
     }
 
+    /// Forgets every recorded change.
     pub fn clear_history(&self) {
         self.recent_changes.lock().unwrap().clear();
     }

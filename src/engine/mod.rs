@@ -4,10 +4,14 @@
 //! This module contains the core scheduling and execution infrastructure
 //! for continuous batching and request management.
 
+/// Chooses context providers for a query from its analysis and their past performance.
 pub mod adaptive_selection;
 pub mod consistency_checking;
+/// Text-level strategies for shrinking context while keeping the important parts.
 pub mod context_compression;
+/// Context providers that add material to a prompt, and the manager that runs them.
 pub mod context_injection;
+/// Multi-turn conversation storage with search, token budgeting and summarization.
 pub mod conversation_history;
 pub mod decomposition;
 mod decomposition_branching;
@@ -15,19 +19,23 @@ pub mod eos_monitor;
 pub mod eviction;
 pub mod knowledge_base;
 pub mod memory_aware_scheduler;
+/// Routes requests using metadata derived from the query.
 pub mod metadata_scheduling;
 pub mod mixed_precision;
+/// The interface between the scheduler and a model that generates tokens.
 pub mod model_runner;
 pub mod moe_router;
 pub mod performance_optimization;
 pub mod production_providers;
 pub mod query_analysis;
 pub mod reasoning_controls;
+/// Composable retrieval strategies and the pipeline that chains them.
 pub mod relevance_search;
 pub(crate) mod scheduled_runner;
 pub mod slot_pool;
 pub mod speculative;
 pub mod state_persistence;
+/// Context that providers push while generation is in progress.
 pub mod streaming_context;
 
 mod exports_context;
@@ -44,16 +52,22 @@ use std::sync::Arc;
 /// Legacy Request type (to be replaced by SlotPoolRequest)
 #[derive(Debug, Clone)]
 pub struct Request {
+    /// Caller-chosen request identifier.
     pub id: String,
+    /// The prompt text.
     pub prompt: String,
+    /// Most tokens to generate.
     pub max_new_tokens: usize,
 }
 
 /// Legacy RequestState enum
 #[derive(Debug, Clone)]
 pub enum RequestState {
+    /// Waiting to be scheduled.
     Pending,
+    /// Generating tokens.
     Decoding,
+    /// Finished.
     Completed,
 }
 
@@ -69,11 +83,17 @@ impl Eq for RequestState {}
 /// Legacy RequestContext (to be replaced by SlotPool's internal state)
 #[derive(Debug, Clone)]
 pub struct RequestContext {
+    /// The request being served.
     pub request: Request,
+    /// Where the request is in its lifecycle.
     pub state: RequestState,
+    /// Tokens generated so far.
     pub tokens_generated: usize,
+    /// Current sequence position; advances with each recorded token.
     pub position: usize,
+    /// Cache slot assigned to the request, if any.
     pub cache_index: Option<usize>,
+    /// Ids of the generated tokens.
     pub generated_tokens: Vec<u32>,
     /// Sampling temperature carried from the originating `InferenceJob`.
     /// `0.0` means greedy. Defaults to `0.0` so existing constructors are
@@ -119,6 +139,7 @@ pub struct RequestContext {
 }
 
 impl RequestContext {
+    /// Creates a pending context for `request`.
     pub fn new(request: Request) -> Self {
         Self {
             request,
@@ -134,27 +155,33 @@ impl RequestContext {
         }
     }
 
+    /// Sampling temperature for this request; `0.0` means greedy.
     pub fn request_temperature(&self) -> f64 {
         self.temperature
     }
 
+    /// Records the cache slot assigned to the request.
     pub fn assign_cache_index(&mut self, index: usize) {
         self.cache_index = Some(index);
     }
 
+    /// Moves the request to [`RequestState::Decoding`].
     pub fn start_decoding(&mut self) {
         self.state = RequestState::Decoding;
     }
 
+    /// Counts one generated token and advances the position.
     pub fn record_token(&mut self) {
         self.tokens_generated += 1;
         self.position += 1;
     }
 
+    /// Moves the request to [`RequestState::Completed`].
     pub fn complete(&mut self) {
         self.state = RequestState::Completed;
     }
 
+    /// True while the request is decoding and under its `max_new_tokens`.
     pub fn should_continue(&self) -> bool {
         matches!(self.state, RequestState::Decoding)
             && self.tokens_generated < self.request.max_new_tokens
@@ -168,12 +195,14 @@ pub struct RequestQueue {
 }
 
 impl RequestQueue {
+    /// Creates an empty queue.
     pub fn new() -> Self {
         Self {
             pending: Arc::new(Mutex::new(VecDeque::new())),
         }
     }
 
+    /// Appends a request and returns its id. The current implementation never returns an error.
     pub fn submit(&self, req: Request) -> Result<String> {
         let id = req.id.clone();
         let ctx = RequestContext::new(req);
@@ -181,14 +210,17 @@ impl RequestQueue {
         Ok(id)
     }
 
+    /// Removes and returns the oldest pending request.
     pub fn pop(&self) -> Option<RequestContext> {
         self.pending.lock().pop_front()
     }
 
+    /// Number of pending requests.
     pub fn len(&self) -> usize {
         self.pending.lock().len()
     }
 
+    /// True when nothing is pending.
     pub fn is_empty(&self) -> bool {
         self.pending.lock().is_empty()
     }
@@ -203,11 +235,14 @@ impl Default for RequestQueue {
 /// Legacy BatchConfig
 #[derive(Debug, Clone, Copy)]
 pub struct BatchConfig {
+    /// Most requests in one batch.
     pub max_batch_size: usize,
+    /// Cap on the sum of `max_new_tokens` across a batch.
     pub max_batch_tokens: usize,
 }
 
 impl BatchConfig {
+    /// Creates a configuration from the two caps.
     pub fn new(max_batch_size: usize, max_batch_tokens: usize) -> Self {
         Self {
             max_batch_size,
@@ -231,10 +266,13 @@ pub struct BatchAssembler {
 }
 
 impl BatchAssembler {
+    /// Creates an assembler that applies `config`.
     pub fn new(config: BatchConfig) -> Self {
         Self { config }
     }
 
+    /// Takes requests from the front of `queue` until a cap is reached. A request that would exceed
+    /// the token cap ends the batch and is resubmitted at the back of the queue.
     pub fn assemble_batch(&self, queue: &RequestQueue) -> Vec<RequestContext> {
         let mut batch = Vec::new();
         let mut total_tokens = 0;

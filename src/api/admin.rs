@@ -34,7 +34,9 @@ use persistant_relational::{Isolation, RelationalBackend, RelationalTx};
 #[derive(Debug, Clone, Serialize)]
 #[serde(tag = "status", content = "value", rename_all = "snake_case")]
 pub enum Metric<T> {
+    /// A real reading from the active backend.
     Live(T),
+    /// The active backend does not track this metric.
     UnavailableOnBackend,
 }
 
@@ -92,19 +94,28 @@ fn role_rank(role: &str) -> u8 {
 /// Cache statistics response
 #[derive(Debug, Clone, Serialize)]
 pub struct CacheStatsResponse {
+    /// Number of entries in the prefix cache.
     pub total_entries: Metric<usize>,
+    /// Bytes of KV pinned by retained prefixes; 0 when prefix retention is off.
     pub total_size_bytes: Metric<usize>,
+    /// Share of lookups that found a repeated prefix.
     pub hit_rate: Metric<f32>,
+    /// Number of entries evicted from the prefix cache.
     pub eviction_count: Metric<usize>,
+    /// Per-layer breakdown; always empty, because the prefix cache keeps none.
     pub layers: Vec<LayerCacheStats>,
 }
 
 /// Per-layer cache statistics
 #[derive(Debug, Clone, Serialize)]
 pub struct LayerCacheStats {
+    /// Index of the layer.
     pub layer_idx: usize,
+    /// Number of cache entries for the layer.
     pub entries: usize,
+    /// Bytes the layer's entries occupy.
     pub size_bytes: usize,
+    /// Compression ratio of the layer's entries.
     pub compression_ratio: f32,
 }
 
@@ -159,7 +170,9 @@ pub struct ClearCacheRequest {
 /// Clear cache response
 #[derive(Debug, Clone, Serialize)]
 pub struct ClearCacheResponse {
+    /// Entries held when the clear was requested.
     pub cleared_entries: usize,
+    /// Bytes those entries held when the clear was requested.
     pub freed_bytes: usize,
 }
 
@@ -228,18 +241,26 @@ async fn cache_clear(
 /// aggregate counts, independent of which backend is live.
 #[derive(Debug, Clone, Serialize)]
 pub struct SchedulerQueueResponse {
+    /// Requests waiting for a slot.
     pub pending_requests: Metric<usize>,
+    /// Requests that hold a slot.
     pub running_requests: Metric<usize>,
+    /// Per-request detail; always `None`, because the scheduler cannot enumerate its queue.
     pub queue: Option<Vec<QueuedRequest>>,
+    /// Why some of the above is missing.
     pub unavailable_reason: Option<String>,
 }
 
 /// Queued request info
 #[derive(Debug, Clone, Serialize)]
 pub struct QueuedRequest {
+    /// Identifier of the request.
     pub request_id: String,
+    /// Priority of the request.
     pub priority: String,
+    /// When the request was queued.
     pub queued_at: String,
+    /// Estimated token count of the request.
     pub estimated_tokens: usize,
 }
 
@@ -294,16 +315,27 @@ async fn scheduler_queue(State(state): State<AppState>) -> impl IntoResponse {
 /// of effort.
 #[derive(Debug, Clone, Serialize)]
 pub struct SchedulerStatsResponse {
+    /// Not tracked here (`None`); see `GET /metrics`.
     pub total_requests: Option<usize>,
+    /// Not tracked here (`None`); see `GET /metrics`.
     pub completed_requests: Option<usize>,
+    /// Not tracked here (`None`); see `GET /metrics`.
     pub failed_requests: Option<usize>,
+    /// Not tracked here (`None`); see `GET /metrics`.
     pub average_latency_ms: Option<f32>,
+    /// Not tracked here (`None`); see `GET /metrics`.
     pub throughput_tokens_per_sec: Option<f32>,
+    /// System memory in use, in bytes (the whole machine, not only this process).
     pub memory_usage_bytes: usize,
+    /// Requests that hold a slot.
     pub active_slots: Metric<usize>,
+    /// Requests waiting for a slot.
     pub queued_requests: Metric<usize>,
+    /// Bytes the scheduler accounts as in use.
     pub scheduler_memory_used_bytes: Metric<usize>,
+    /// The scheduler's eviction-pressure figure.
     pub eviction_pressure: Metric<f64>,
+    /// Why some of the above is missing.
     pub unavailable_reason: Option<String>,
 }
 
@@ -360,19 +392,28 @@ async fn scheduler_stats(State(state): State<AppState>) -> impl IntoResponse {
 /// System metrics response
 #[derive(Debug, Clone, Serialize)]
 pub struct SystemMetricsResponse {
+    /// System-wide CPU usage since the previous reading, in percent.
     pub cpu_usage_percent: f32,
+    /// Total system memory, in bytes.
     pub memory_total_bytes: usize,
+    /// System memory in use, in bytes.
     pub memory_used_bytes: usize,
+    /// Per-GPU readings; always empty, because no GPU telemetry source is wired.
     pub gpu_metrics: Vec<GpuMetrics>,
 }
 
 /// GPU metrics
 #[derive(Debug, Clone, Serialize)]
 pub struct GpuMetrics {
+    /// Index of the GPU.
     pub gpu_id: usize,
+    /// GPU utilization, in percent.
     pub utilization_percent: f32,
+    /// Total GPU memory, in bytes.
     pub memory_total_bytes: usize,
+    /// GPU memory in use, in bytes.
     pub memory_used_bytes: usize,
+    /// GPU temperature, in degrees Celsius.
     pub temperature_celsius: f32,
 }
 
@@ -473,6 +514,7 @@ pub struct ModelInfoResponse {
 /// One held model.
 #[derive(Debug, Clone, Serialize)]
 pub struct ModelInfo {
+    /// Name the model is served under.
     pub name: String,
     /// `"chat"` or `"embedding"`.
     pub kind: &'static str,
@@ -768,7 +810,9 @@ fn decode_inserted_key_row(
 /// Revoke an API key response
 #[derive(Debug, Clone, Serialize)]
 pub struct RevokeApiKeyResponse {
+    /// Id of the key named in the request.
     pub key_id: String,
+    /// Whether the key was revoked.
     pub revoked: bool,
 }
 
@@ -979,8 +1023,11 @@ async fn revoke_api_key(
 pub struct RotateApiKeyResponse {
     /// The new raw API key (only shown once!)
     pub api_key: String,
+    /// Id of the replacement key.
     pub key_id: String,
+    /// Role of the replacement key, copied from the original.
     pub role: String,
+    /// Id of the key that was replaced and revoked.
     pub rotated_from: String,
 }
 
@@ -1804,21 +1851,46 @@ mod tests {
     /// reports genuine zeros, not the typed `unavailable_on_backend` signal.
     #[tokio::test]
     async fn scheduler_stats_reports_real_memory_and_real_scheduler_fields_when_idle() {
-        let expected_used_bytes = sysinfo::System::new_all().used_memory();
+        // Used memory is system-wide, so other processes can move it by more
+        // than any fixed tolerance. Sample it on both sides of the request,
+        // and retry when the reading falls outside that bracket.
+        let mut sys = sysinfo::System::new();
+        let mut used_now = move || {
+            sys.refresh_memory();
+            sys.used_memory()
+        };
+        let mut attempts = 0;
+        let body: serde_json::Value = loop {
+            attempts += 1;
+            let before = used_now();
+            let req = Request::builder()
+                .method("GET")
+                .uri("/v1/lightbulb/admin/scheduler/stats")
+                .extension(key_info("admin"))
+                .body(Body::empty())
+                .unwrap();
+            let response = routes().with_state(state()).oneshot(req).await.unwrap();
+            assert_eq!(response.status(), StatusCode::OK);
+            let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+                .await
+                .unwrap();
+            let after = used_now();
+            let body: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
 
-        let req = Request::builder()
-            .method("GET")
-            .uri("/v1/lightbulb/admin/scheduler/stats")
-            .extension(key_info("admin"))
-            .body(Body::empty())
-            .unwrap();
-        let response = routes().with_state(state()).oneshot(req).await.unwrap();
-        assert_eq!(response.status(), StatusCode::OK);
-
-        let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
-            .await
-            .unwrap();
-        let body: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+            // Real memory reading, not null and not a hardcoded zero.
+            let actual = body["memory_usage_bytes"].as_u64().unwrap();
+            let low = before.min(after) / 10 * 9;
+            let high = before.max(after) / 10 * 11;
+            if (low..=high).contains(&actual) {
+                break body;
+            }
+            assert!(
+                attempts < 20,
+                "memory_usage_bytes {actual} outside {low}..={high} on {attempts} attempts: \
+                 full body: {body:?}"
+            );
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        };
 
         assert!(body["total_requests"].is_null(), "full body: {body:?}");
         assert!(body["completed_requests"].is_null(), "full body: {body:?}");
@@ -1831,17 +1903,6 @@ mod tests {
         assert!(
             body["unavailable_reason"].is_string(),
             "full body: {body:?}"
-        );
-
-        // Real memory reading, not null and not a hardcoded zero. Exact
-        // equality would be flaky (another process could change used
-        // memory between the two samples); a generous tolerance pins
-        // "real and in the right ballpark" without asserting a snapshot.
-        let actual = body["memory_usage_bytes"].as_u64().unwrap();
-        let tolerance = expected_used_bytes / 10; // 10%
-        assert!(
-            actual.abs_diff(expected_used_bytes) <= tolerance,
-            "expected memory_usage_bytes near {expected_used_bytes}, got {actual}: full body: {body:?}"
         );
 
         for field in [
