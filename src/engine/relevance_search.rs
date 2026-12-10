@@ -1207,8 +1207,10 @@ mod tests {
             create_test_document("doc1", "Test", "documentation")
                 .with_embedding(vec![1.0, 0.0, 0.0]),
         ];
-        let mut config = SearchConfig::default();
-        config.include_explanations = true;
+        let config = SearchConfig {
+            include_explanations: true,
+            ..SearchConfig::default()
+        };
 
         // Both parities, so one of them puts byte 100 inside a character.
         for query in ["é".repeat(80), format!("a{}", "é".repeat(80))] {
