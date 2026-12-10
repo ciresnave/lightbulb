@@ -94,6 +94,10 @@ pub async fn execute_contract_with_runner(
                 &msgs,
                 Default::default(),
             );
+            let in_reasoning = crate::api::openai::reasoning::starts_in_reasoning(
+                template.as_deref(),
+                &prompt.text,
+            );
             async move {
                 use crate::engine::InferenceJob;
                 use crate::engine::model_runner::ResponseMode;
@@ -130,6 +134,7 @@ pub async fn execute_contract_with_runner(
                 resp_rx
                     .await
                     .map_err(|e| anyhow::anyhow!("inference runner dropped: {}", e))?
+                    .map(|r| crate::api::openai::reasoning::answer_only(r, in_reasoning))
             }
         },
     )

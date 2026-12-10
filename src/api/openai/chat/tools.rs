@@ -357,6 +357,7 @@ pub(super) fn template_messages(messages: &[ChatMessage]) -> Vec<serde_json::Val
                     })
                     .collect();
             }
+            add_reasoning(&mut v, m);
             if let Some(id) = &m.tool_call_id {
                 v["tool_call_id"] = serde_json::json!(id);
             }
@@ -473,9 +474,7 @@ pub(super) fn inject_system_text(
             out.push(ChatMessage {
                 role: m.role.clone(),
                 content: format!("{}\n\n{}", m.content, instruction),
-                name: m.name.clone(),
-                tool_calls: m.tool_calls.clone(),
-                tool_call_id: m.tool_call_id.clone(),
+                ..m.clone()
             });
             merged = true;
         } else {
@@ -491,6 +490,8 @@ pub(super) fn inject_system_text(
                 name: None,
                 tool_calls: None,
                 tool_call_id: None,
+                reasoning_content: None,
+                reasoning: None,
             },
         );
     }

@@ -328,6 +328,15 @@ impl ChatTemplate {
         self.source.contains("tools")
     }
 
+    /// Whether this is the `poolside_v1` convention (the Laguna templates): reasoning in `<think>`, tool calls
+    /// as `<arg_key>`/`<arg_value>` pairs, turns in `<assistant>`. The last tells it from GLM's templates, which
+    /// share the other two.
+    pub fn is_poolside_v1(&self) -> bool {
+        ["<assistant>", "</think>", "<arg_key>"]
+            .iter()
+            .all(|tag| self.source.contains(tag))
+    }
+
     /// Render `messages` into a prompt string.
     ///
     /// Errors rather than panicking: a template that fails to render must fall
