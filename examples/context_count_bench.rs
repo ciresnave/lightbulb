@@ -30,12 +30,11 @@
 //! sent one at a time, so 1 fits a tighter GPU), `LB_UNLOAD_WAIT_S` (0). `LB_CYCLES`, `LB_REPEATS` and `LB_MAX_NEW` must
 //! be at least 1. A device that is not CUDA stops the run after the first warm-up request, with nothing timed.
 
-use lightbulb::engine::model_runner::{
-    EngineOptions, InferenceJob, ModelRunner, ResponseMode, StreamItem,
-};
+use lightbulb::engine::model_runner::{EngineOptions, InferenceJob, ResponseMode, StreamItem};
 use lightbulb::engine::{
     MemoryAwareScheduler, Priority, memory_aware_scheduler::MemoryAwareConfig,
 };
+use lightbulb::model_fuel::model_runner::ModelRunner;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::sync::mpsc;

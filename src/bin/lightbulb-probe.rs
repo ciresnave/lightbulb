@@ -121,11 +121,11 @@ use lightbulb::api::chat_template::{
     select_probe_winner, sidecar_path, special_tokens, write_sidecar,
 };
 use lightbulb::contracts::validation::RawMessage;
-use lightbulb::engine::ModelRunner;
 use lightbulb::engine::model_runner::{
     CompletionResult, FinishReason, InferenceJob, InferenceRequestSender, ResponseMode,
 };
 use lightbulb::engine::{MemoryAwareConfig, MemoryAwareScheduler};
+use lightbulb::model_fuel::model_runner::ModelRunner;
 
 /// The one conversation every candidate is measured on.
 ///

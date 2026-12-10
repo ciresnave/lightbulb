@@ -21,11 +21,12 @@
 
 use lightbulb::api::registry::{ModelEntry, ModelRegistry, unload_model};
 use lightbulb::engine::model_runner::{
-    EngineOptions, InferenceJob, InferenceRequestSender, ModelRunner, ResponseMode,
+    EngineOptions, InferenceJob, InferenceRequestSender, ResponseMode,
 };
 use lightbulb::engine::{
     MemoryAwareScheduler, Priority, memory_aware_scheduler::MemoryAwareConfig,
 };
+use lightbulb::model_fuel::model_runner::ModelRunner;
 use std::process::Command;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};

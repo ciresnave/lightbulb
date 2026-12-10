@@ -35,7 +35,8 @@ use axum::http::{Request, StatusCode};
 use tower::ServiceExt;
 
 use lightbulb::api::{ApiConfig, AppState};
-use lightbulb::engine::{MemoryAwareConfig, MemoryAwareScheduler, ModelRunner};
+use lightbulb::engine::{MemoryAwareConfig, MemoryAwareScheduler};
+use lightbulb::model_fuel::model_runner::ModelRunner;
 
 // The harness below is the same shape as `tests/api_result_metadata.rs`'s.
 // It is copied rather than shared: sharing across integration-test binaries

@@ -22,7 +22,8 @@ use axum::http::{Request, StatusCode};
 use tower::ServiceExt;
 
 use lightbulb::api::{ApiConfig, AppState};
-use lightbulb::engine::{MemoryAwareConfig, MemoryAwareScheduler, ModelRunner};
+use lightbulb::engine::{MemoryAwareConfig, MemoryAwareScheduler};
+use lightbulb::model_fuel::model_runner::ModelRunner;
 
 // The synthetic checkpoint generator (C1): the `constant_model_*` tests below need no real checkpoint.
 #[path = "support/mod.rs"]

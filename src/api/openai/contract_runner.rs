@@ -23,7 +23,7 @@ use crate::contracts::{OutputContractSpec, validation::RawMessage};
 /// server resolves once at startup, and a caller here should pass the same
 /// value rather than re-deriving a possibly different one.
 ///
-/// [`ModelRunner`]: crate::engine::ModelRunner
+/// [`ModelRunner`]: crate::model_fuel::model_runner::ModelRunner
 pub async fn execute_contract_with_runner(
     tx: std::sync::mpsc::SyncSender<crate::engine::InferenceJob>,
     template: Option<std::sync::Arc<ResolvedTemplate>>,

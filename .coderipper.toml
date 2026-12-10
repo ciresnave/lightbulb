@@ -161,12 +161,6 @@ components = ["model_fuel"]
 name = "surface"
 components = ["api", "server", "init", "tools", "test_models"]
 
-[[architecture.waiver]]
-edge = ["engine", "model_fuel"]
-reason = "engine/model_runner.rs:465 calls model_fuel::scheduled_llama_engine::run_fuel_engine; closes the engine<->model_fuel cycle (MOD-002). Fix: the runner takes the engine factory as a parameter. ROADMAP row ARC-1."
-owner = "lightbulb lane"
-until = "2027-02-28"
-
 # Volatile details the stable policy component (`sampling`) must not name: the wrapped inference and driver crates.
 [architecture.volatile]
 namespaces = ["fuel", "fuel_core", "baracuda_driver", "mlmf"]
