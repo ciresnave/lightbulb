@@ -20,7 +20,11 @@ pub(super) fn create_chat_stream(
     // `create_chat_completion` leaves behind — the endpoint looks correct,
     // returns 200, and prompts a chat model like a base model on every
     // `"stream": true` request.
-    let prompt = build_prompt(&state, &request.messages);
+    let prompt = build_prompt(
+        &state,
+        &request.messages,
+        request.chat_template_kwargs.unwrap_or_default(),
+    );
 
     let max_new_tokens = request.max_tokens.unwrap_or(100);
     let model = request.model.clone();

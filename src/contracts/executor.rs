@@ -89,8 +89,11 @@ pub async fn execute_contract_with_runner(
             // the_contract_path_renders_each_attempt_without_a_second_bos`
             // guards this site specifically; its sibling
             // `..._http_contract_path_...` guards the handler's call.
-            let prompt =
-                crate::api::openai::chat::build_prompt_from_raw(template.as_deref(), &msgs);
+            let prompt = crate::api::openai::chat::build_prompt_from_raw(
+                template.as_deref(),
+                &msgs,
+                Default::default(),
+            );
             async move {
                 use crate::engine::InferenceJob;
                 use crate::engine::model_runner::ResponseMode;

@@ -11,3 +11,7 @@ over three conversations, one with tools (`tests/chat_template_laguna.rs`). No L
 Numbers in tool definitions and tool-call arguments reached a chat template as a map,
 `{"$serde_json::private::Number": "2"}`, because a dependency enables serde_json's `arbitrary_precision`. They now
 reach it as numbers (the Laguna test renders integer and float arguments).
+
+`/v1/chat/completions` accepts `chat_template_kwargs` with `enable_thinking` and `preserve_thinking` (booleans), bound
+as variables of the checkpoint's chat template; left unset, the template's own default applies. Any other key is now
+an error (it was silently ignored). `ChatCompletionRequest` has the new field `chat_template_kwargs`.

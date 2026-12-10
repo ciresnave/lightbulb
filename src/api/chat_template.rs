@@ -269,6 +269,19 @@ pub enum Resolution {
     None,
 }
 
+/// The per-request template variables a client may set, as `chat_template_kwargs` (the vLLM name).
+///
+/// A variable left `None` is UNDEFINED in the template, so the template's own default applies. Any other key is
+/// refused rather than dropped: a client that asked for something should not be told it got it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TemplateKwargs {
+    #[serde(default)]
+    pub enable_thinking: Option<bool>,
+    #[serde(default)]
+    pub preserve_thinking: Option<bool>,
+}
+
 #[derive(Debug, Clone)]
 pub struct ChatTemplate {
     pub source: String,
@@ -379,6 +392,24 @@ impl ChatTemplate {
         bos_token: &str,
         eos_token: &str,
     ) -> anyhow::Result<String> {
+        self.render_json_with_kwargs(
+            messages,
+            tools,
+            bos_token,
+            eos_token,
+            TemplateKwargs::default(),
+        )
+    }
+
+    /// [`render_json_with_tools`](Self::render_json_with_tools) with the client's [`TemplateKwargs`] bound.
+    pub fn render_json_with_kwargs(
+        &self,
+        messages: &[serde_json::Value],
+        tools: Option<&[serde_json::Value]>,
+        bos_token: &str,
+        eos_token: &str,
+        kwargs: TemplateKwargs,
+    ) -> anyhow::Result<String> {
         let mut env = minijinja::Environment::new();
 
         // Match the Jinja2 dialect these templates were authored against.
@@ -473,6 +504,8 @@ impl ChatTemplate {
             bos_token => bos_token,
             eos_token => eos_token,
             add_generation_prompt => true,
+            enable_thinking => optional_bool(kwargs.enable_thinking),
+            preserve_thinking => optional_bool(kwargs.preserve_thinking),
         };
         let out = match tools {
             Some(t) => tmpl.render(minijinja::context! {
@@ -483,6 +516,10 @@ impl ChatTemplate {
         };
         Ok(out)
     }
+}
+
+fn optional_bool(v: Option<bool>) -> minijinja::Value {
+    v.map_or(minijinja::Value::UNDEFINED, minijinja::Value::from)
 }
 
 pub const SIDECAR_NAME: &str = "lightbulb-chat-template.json";
@@ -1387,6 +1424,23 @@ impl ResolvedTemplate {
             Some(tools),
             &self.tokens.bos,
             &self.tokens.eos,
+        )
+    }
+
+    /// Render HF-shaped messages with this checkpoint's special tokens and the client's [`TemplateKwargs`].
+    /// `tools` is `None` for a request that offers none.
+    pub fn render_json_with_kwargs(
+        &self,
+        messages: &[serde_json::Value],
+        tools: Option<&[serde_json::Value]>,
+        kwargs: TemplateKwargs,
+    ) -> anyhow::Result<String> {
+        self.template.render_json_with_kwargs(
+            messages,
+            tools,
+            &self.tokens.bos,
+            &self.tokens.eos,
+            kwargs,
         )
     }
 

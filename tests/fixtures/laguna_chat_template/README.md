@@ -18,3 +18,6 @@ compiled into any binary.
 (`transformers.utils.chat_template_utils.render_jinja_template`, `jinja2` 3.1.6,
 `add_generation_prompt=True`). Object keys are sorted before rendering, because Lightbulb's JSON maps
 are key-sorted; a client's own key order is not preserved. `.gitattributes` pins this directory to LF.
+
+`expected_kwargs.json` holds one conversation, with reasoning on its assistant turn, and the rendering of
+both templates by the same `transformers` for four `chat_template_kwargs` settings.

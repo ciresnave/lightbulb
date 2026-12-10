@@ -271,15 +271,16 @@ pub(super) fn build_request_prompt(
     tools: &[Tool],
     wants_tools: bool,
 ) -> (BuiltPrompt, bool) {
+    let kwargs = request.chat_template_kwargs.unwrap_or_default();
     if !wants_tools {
-        return (build_prompt(state, &request.messages), false);
+        return (build_prompt(state, &request.messages, kwargs), false);
     }
     let demand = tool_demand(request);
     let template = state.model().chat_template.clone();
     if tool_prompt_strategy(template.as_deref()) == ToolPromptStrategy::NativeTemplate {
         if let Some(prompt) = template
             .as_deref()
-            .and_then(|t| build_native_tools_prompt(t, &request.messages, tools, &demand))
+            .and_then(|t| build_native_tools_prompt(t, &request.messages, tools, &demand, kwargs))
         {
             return (prompt, true);
         }
@@ -288,7 +289,7 @@ pub(super) fn build_request_prompt(
         );
     }
     let spliced = inject_tools_instruction(&request.messages, tools, &demand);
-    (build_prompt(state, &spliced), false)
+    (build_prompt(state, &spliced, kwargs), false)
 }
 
 /// Render `tools` through the checkpoint's own template. `None` when it fails to render, or renders a prompt that
@@ -299,6 +300,7 @@ pub(super) fn build_native_tools_prompt(
     messages: &[ChatMessage],
     tools: &[Tool],
     demand: &ToolDemand,
+    kwargs: crate::api::chat_template::TemplateKwargs,
 ) -> Option<BuiltPrompt> {
     let owned;
     let messages = match demand {
@@ -319,9 +321,10 @@ pub(super) fn build_native_tools_prompt(
         }
     };
     let text = template
-        .render_json_with_tools(
+        .render_json_with_kwargs(
             &template_messages(messages),
-            &super::super::tool_parsers::tools_for_template(tools),
+            Some(&super::super::tool_parsers::tools_for_template(tools)),
+            kwargs,
         )
         .ok()?;
     let names_every_tool = tools
