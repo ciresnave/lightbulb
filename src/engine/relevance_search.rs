@@ -360,6 +360,16 @@ pub trait SearchStrategy: Send + Sync {
     }
 }
 
+/// The longest prefix of `text` that is at most `max_bytes` long and ends on a
+/// character boundary.
+fn prefix_within(text: &str, max_bytes: usize) -> &str {
+    let mut end = max_bytes.min(text.len());
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    &text[..end]
+}
+
 /// Simple semantic search using cosine similarity of embeddings
 pub struct SemanticSearch {
     /// Embedding dimension (for validation)
@@ -556,7 +566,7 @@ impl SearchStrategy for HydeSearch {
             if config.include_explanations {
                 result = result.with_explanation(format!(
                     "Matches hypothetical answer: {}...",
-                    &hypothetical[..hypothetical.len().min(100)]
+                    prefix_within(&hypothetical, 100)
                 ));
             }
 
@@ -643,11 +653,7 @@ impl SearchStrategy for CrossEncoderReranker {
             }
 
             // Truncate document if too long
-            let doc_text = if doc.content.len() > self.max_length {
-                &doc.content[..self.max_length]
-            } else {
-                &doc.content
-            };
+            let doc_text = prefix_within(&doc.content, self.max_length);
 
             // Score with cross-encoder
             let score = self.score_pair(query, doc_text);
@@ -1178,6 +1184,35 @@ mod tests {
             "the search must return a result, or the assertion below never runs"
         );
         {
+            assert!(results[0].explanation.is_some());
+        }
+    }
+
+    #[test]
+    fn reranker_length_limit_inside_a_character() {
+        // Byte 4 falls in the middle of the two-byte "é".
+        let reranker = CrossEncoderReranker::new(4);
+        let documents = vec![create_test_document("doc1", "abcé tail", "code")];
+
+        let results = reranker
+            .search("abc", &documents, &SearchConfig::default())
+            .unwrap();
+        assert_eq!(results.len(), 1);
+    }
+
+    #[test]
+    fn hyde_explanation_with_non_ascii_query() {
+        let hyde = HydeSearch::new(3);
+        let documents = vec![
+            create_test_document("doc1", "Test", "documentation")
+                .with_embedding(vec![1.0, 0.0, 0.0]),
+        ];
+        let mut config = SearchConfig::default();
+        config.include_explanations = true;
+
+        // Both parities, so one of them puts byte 100 inside a character.
+        for query in ["é".repeat(80), format!("a{}", "é".repeat(80))] {
+            let results = hyde.search(&query, &documents, &config).unwrap();
             assert!(results[0].explanation.is_some());
         }
     }
