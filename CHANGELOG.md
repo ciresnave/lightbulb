@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.36.1 — internal module cycles removed
+
+The remaining five module cycles that CodeRipper's MOD-002 reported are gone (ROADMAP G3, G7 to G9): in
+`engine`, `multi_gpu`, `api`, `model_fuel`, and between `tls` and the ACME modules. Code moved between
+modules without behaviour changes, and every public path is unchanged.
+
 ## 0.36.0 — **BREAKING**: `execute_contract_with_runner` and `ModelRunner` moved
 
 `execute_contract_with_runner` moved from `lightbulb::contracts::executor` to `lightbulb::api::openai::contract_runner`.

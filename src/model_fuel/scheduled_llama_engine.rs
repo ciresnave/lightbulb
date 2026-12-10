@@ -723,11 +723,7 @@ impl<'m> SchedulerDriver for ServingDriver<'m> {
     }
 }
 
-/// A generous block size: large enough that `kv_blocks_required`'s ceiling
-/// division wastes little, small enough that a short prompt does not reserve
-/// a whole extra block it will never use. Matches the block size fuel's own
-/// `multi_session.rs` test fixtures use.
-pub(crate) const KV_BLOCK_SIZE: usize = 16;
+pub(crate) use super::preflight::KV_BLOCK_SIZE;
 
 /// The server-wide (not per-request) pieces of the batched path, bundled so
 /// every function between [`run_fuel_engine`] and [`run_batched`] takes one

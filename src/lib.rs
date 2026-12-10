@@ -42,6 +42,7 @@ pub mod test_models;
 // crate root, where `NOTICE_TOKEN` does not exist. Measured: removing three
 // `///` lines here fixed three "unresolved link" errors that named no source
 // span at all. The `doc links` CI gate catches a recurrence.
+mod acme_challenge; // ACME HTTP-01 challenge responder
 mod acme_issue; // ACME certificate issuance (HTTP-01)
 mod acme_renew; // ACME renewal and the swappable server certificate
 pub mod test_notice;
