@@ -7,7 +7,7 @@
 //! Key design decisions:
 //! - Zero-copy: All parsing uses byte slices, no allocation until necessary
 //! - Little-endian only: Models are little-endian by default (big-endian detection TBD)
-//! - Minimal validation: Trust that files are well-formed (they come from llama.cpp)
+//! - Every read goes through [`take`]; sizes taken from the file are limits to check, not facts
 
 use anyhow::{Context, Result, bail};
 use std::collections::HashMap;
@@ -50,6 +50,16 @@ fn read_len(data: &[u8], offset: &mut usize, wide: Wide) -> Result<u64> {
 
 /// Default alignment (used if general.alignment not specified)
 const DEFAULT_ALIGNMENT: u64 = 32;
+
+/// How deeply metadata arrays may nest.
+const MAX_ARRAY_DEPTH: usize = 8;
+
+/// The most elements reserved up front for a list whose length comes from the file. Longer lists grow as they are read.
+const MAX_RESERVE: usize = 4096;
+
+fn reserve_for<T>(declared: u64) -> Vec<T> {
+    Vec::with_capacity(usize::try_from(declared).map_or(MAX_RESERVE, |n| n.min(MAX_RESERVE)))
+}
 
 /// GGUF metadata value types (enum gguf_metadata_value_type)
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -199,7 +209,7 @@ pub fn parse_gguf(data: &[u8]) -> Result<GGUFHeader> {
     for _ in 0..metadata_kv_count {
         let key = read_string(data, &mut offset, wide)?;
         let value_type = MetadataValueType::from_u32(read_u32(data, &mut offset)?)?;
-        let value = read_metadata_value(data, &mut offset, value_type, wide)?;
+        let value = read_metadata_value(data, &mut offset, value_type, wide, 0)?;
         metadata.insert(key, value);
     }
 
@@ -212,13 +222,17 @@ pub fn parse_gguf(data: &[u8]) -> Result<GGUFHeader> {
         })
         .unwrap_or(DEFAULT_ALIGNMENT);
 
+    if alignment == 0 {
+        bail!("general.alignment must not be 0");
+    }
+
     // Parse tensor infos
-    let mut tensor_infos = Vec::with_capacity(tensor_count as usize);
+    let mut tensor_infos = reserve_for(tensor_count);
     for _ in 0..tensor_count {
         let name = read_string(data, &mut offset, wide)?;
         let n_dimensions = read_u32(data, &mut offset)?;
 
-        let mut dimensions = Vec::with_capacity(n_dimensions as usize);
+        let mut dimensions = reserve_for(n_dimensions.into());
         for _ in 0..n_dimensions {
             dimensions.push(read_len(data, &mut offset, wide)?);
         }
@@ -253,98 +267,73 @@ fn align_offset(offset: u64, alignment: u64) -> u64 {
     offset + (alignment - (offset % alignment)) % alignment
 }
 
+/// The next `len` bytes, advancing `offset`; an error if the data ends first.
+fn take<'a>(data: &'a [u8], offset: &mut usize, len: usize, what: &str) -> Result<&'a [u8]> {
+    let Some(bytes) = offset
+        .checked_add(len)
+        .and_then(|end| data.get(*offset..end))
+    else {
+        bail!("Unexpected EOF reading {what} at offset {}", *offset);
+    };
+    *offset += len;
+    Ok(bytes)
+}
+
+/// The next `N` bytes as an array.
+fn take_array<const N: usize>(data: &[u8], offset: &mut usize, what: &str) -> Result<[u8; N]> {
+    let mut out = [0; N];
+    out.copy_from_slice(take(data, offset, N, what)?);
+    Ok(out)
+}
+
 /// Read u32 (little-endian)
 fn read_u32(data: &[u8], offset: &mut usize) -> Result<u32> {
-    if *offset + 4 > data.len() {
-        bail!("Unexpected EOF reading u32 at offset {}", *offset);
-    }
-    let bytes = &data[*offset..*offset + 4];
-    *offset += 4;
-    Ok(u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]))
+    take_array(data, offset, "u32").map(u32::from_le_bytes)
 }
 
 /// Read u64 (little-endian)
 fn read_u64(data: &[u8], offset: &mut usize) -> Result<u64> {
-    if *offset + 8 > data.len() {
-        bail!("Unexpected EOF reading u64 at offset {}", *offset);
-    }
-    let bytes = &data[*offset..*offset + 8];
-    *offset += 8;
-    Ok(u64::from_le_bytes([
-        bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7],
-    ]))
+    take_array(data, offset, "u64").map(u64::from_le_bytes)
 }
 
 /// Read f32 (little-endian)
 fn read_f32(data: &[u8], offset: &mut usize) -> Result<f32> {
-    if *offset + 4 > data.len() {
-        bail!("Unexpected EOF reading f32 at offset {}", *offset);
-    }
-    let bytes = &data[*offset..*offset + 4];
-    *offset += 4;
-    Ok(f32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]))
+    take_array(data, offset, "f32").map(f32::from_le_bytes)
 }
 
 /// Read f64 (little-endian)
 fn read_f64(data: &[u8], offset: &mut usize) -> Result<f64> {
-    if *offset + 8 > data.len() {
-        bail!("Unexpected EOF reading f64 at offset {}", *offset);
-    }
-    let bytes = &data[*offset..*offset + 8];
-    *offset += 8;
-    Ok(f64::from_le_bytes([
-        bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7],
-    ]))
+    take_array(data, offset, "f64").map(f64::from_le_bytes)
 }
 
 /// Read string (length at the file's width + UTF-8 bytes)
 fn read_string(data: &[u8], offset: &mut usize, wide: Wide) -> Result<String> {
-    let len = read_len(data, offset, wide)? as usize;
-    if *offset + len > data.len() {
-        bail!("Unexpected EOF reading string at offset {}", *offset);
-    }
-    let bytes = &data[*offset..*offset + len];
-    *offset += len;
+    let len = usize::try_from(read_len(data, offset, wide)?).context("GGUF string length")?;
+    let bytes = take(data, offset, len, "string")?;
     String::from_utf8(bytes.to_vec()).context("Invalid UTF-8 in GGUF string")
 }
 
-/// Read metadata value (recursive for arrays)
+/// Read metadata value (recursive for arrays, `depth` arrays deep)
 fn read_metadata_value(
     data: &[u8],
     offset: &mut usize,
     value_type: MetadataValueType,
     wide: Wide,
+    depth: usize,
 ) -> Result<MetadataValue> {
     match value_type {
         MetadataValueType::UInt8 => {
-            if *offset + 1 > data.len() {
-                bail!("Unexpected EOF reading UInt8");
-            }
-            let value = data[*offset];
-            *offset += 1;
+            let [value] = take_array(data, offset, "UInt8")?;
             Ok(MetadataValue::UInt8(value))
         }
         MetadataValueType::Int8 => {
-            if *offset + 1 > data.len() {
-                bail!("Unexpected EOF reading Int8");
-            }
-            let value = data[*offset] as i8;
-            *offset += 1;
-            Ok(MetadataValue::Int8(value))
+            take_array(data, offset, "Int8").map(|b| MetadataValue::Int8(i8::from_le_bytes(b)))
         }
         MetadataValueType::UInt16 => {
-            let bytes = &data[*offset..*offset + 2];
-            *offset += 2;
-            Ok(MetadataValue::UInt16(u16::from_le_bytes([
-                bytes[0], bytes[1],
-            ])))
+            take_array(data, offset, "UInt16").map(|b| MetadataValue::UInt16(u16::from_le_bytes(b)))
         }
         MetadataValueType::Int16 => {
-            let bytes = &data[*offset..*offset + 2];
-            *offset += 2;
-            Ok(MetadataValue::Int16(i16::from_le_bytes([
-                bytes[0], bytes[1],
-            ])))
+            take_array(data, offset, "Int16").map(|b| MetadataValue::Int16(i16::from_le_bytes(b)))
         }
         MetadataValueType::UInt32 => Ok(MetadataValue::UInt32(read_u32(data, offset)?)),
         MetadataValueType::Int32 => {
@@ -353,11 +342,7 @@ fn read_metadata_value(
         }
         MetadataValueType::Float32 => Ok(MetadataValue::Float32(read_f32(data, offset)?)),
         MetadataValueType::Bool => {
-            if *offset + 1 > data.len() {
-                bail!("Unexpected EOF reading Bool");
-            }
-            let value = data[*offset];
-            *offset += 1;
+            let [value] = take_array(data, offset, "Bool")?;
             if value > 1 {
                 bail!("Invalid bool value: {} (must be 0 or 1)", value);
             }
@@ -365,11 +350,20 @@ fn read_metadata_value(
         }
         MetadataValueType::String => Ok(MetadataValue::String(read_string(data, offset, wide)?)),
         MetadataValueType::Array => {
+            if depth >= MAX_ARRAY_DEPTH {
+                bail!("GGUF metadata arrays nest deeper than {MAX_ARRAY_DEPTH}");
+            }
             let element_type = MetadataValueType::from_u32(read_u32(data, offset)?)?;
-            let len = read_len(data, offset, wide)? as usize;
-            let mut array = Vec::with_capacity(len);
+            let len = read_len(data, offset, wide)?;
+            let mut array = reserve_for(len);
             for _ in 0..len {
-                array.push(read_metadata_value(data, offset, element_type, wide)?);
+                array.push(read_metadata_value(
+                    data,
+                    offset,
+                    element_type,
+                    wide,
+                    depth + 1,
+                )?);
             }
             Ok(MetadataValue::Array(array))
         }
@@ -558,5 +552,107 @@ mod v1_tests {
         assert_eq!(h.tensor_infos[1].dimensions, vec![8]);
         assert_eq!(h.tensor_infos[1].offset, 2048);
         assert_eq!(h.tensor_data_offset % h.alignment, 0);
+    }
+}
+
+#[cfg(test)]
+mod limit_tests {
+    use super::{MAX_ARRAY_DEPTH, parse_gguf};
+
+    /// A v3 file with no tensors and one metadata pair `k` of type `value_type` followed by `payload`.
+    fn one_pair(value_type: u32, payload: &[u8]) -> Vec<u8> {
+        let mut b = Vec::new();
+        b.extend_from_slice(b"GGUF");
+        b.extend_from_slice(&3u32.to_le_bytes());
+        b.extend_from_slice(&0u64.to_le_bytes()); // tensors
+        b.extend_from_slice(&1u64.to_le_bytes()); // kv pairs
+        b.extend_from_slice(&1u64.to_le_bytes());
+        b.push(b'k');
+        b.extend_from_slice(&value_type.to_le_bytes());
+        b.extend_from_slice(payload);
+        b
+    }
+
+    /// `levels` arrays, each holding the next; the innermost is an empty `u8` array.
+    fn nested(levels: usize) -> Vec<u8> {
+        let mut p = Vec::new();
+        for _ in 1..levels {
+            p.extend_from_slice(&9u32.to_le_bytes());
+            p.extend_from_slice(&1u64.to_le_bytes());
+        }
+        p.extend_from_slice(&0u32.to_le_bytes());
+        p.extend_from_slice(&0u64.to_le_bytes());
+        one_pair(9, &p)
+    }
+
+    #[test]
+    fn every_value_type_needs_its_full_width() {
+        // (type, width in bytes)
+        for (ty, width) in [
+            (0u32, 1usize),
+            (1, 1),
+            (2, 2),
+            (3, 2),
+            (4, 4),
+            (5, 4),
+            (6, 4),
+            (7, 1),
+            (10, 8),
+            (11, 8),
+            (12, 8),
+        ] {
+            assert!(parse_gguf(&one_pair(ty, &vec![0; width])).is_ok(), "{ty}");
+            for short in 0..width {
+                assert!(
+                    parse_gguf(&one_pair(ty, &vec![0; short])).is_err(),
+                    "type {ty} with {short} bytes"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn declared_lengths_longer_than_the_file_are_errors() {
+        // A string length.
+        assert!(parse_gguf(&one_pair(8, &u64::MAX.to_le_bytes())).is_err());
+        // An array length.
+        let mut p = 0u32.to_le_bytes().to_vec();
+        p.extend_from_slice(&u64::MAX.to_le_bytes());
+        assert!(parse_gguf(&one_pair(9, &p)).is_err());
+        // A tensor count.
+        let mut b = b"GGUF".to_vec();
+        b.extend_from_slice(&3u32.to_le_bytes());
+        b.extend_from_slice(&u64::MAX.to_le_bytes());
+        b.extend_from_slice(&0u64.to_le_bytes());
+        assert!(parse_gguf(&b).is_err());
+        // A dimension count.
+        let mut b = b"GGUF".to_vec();
+        b.extend_from_slice(&3u32.to_le_bytes());
+        b.extend_from_slice(&1u64.to_le_bytes());
+        b.extend_from_slice(&0u64.to_le_bytes());
+        b.extend_from_slice(&0u64.to_le_bytes()); // empty name
+        b.extend_from_slice(&u32::MAX.to_le_bytes());
+        assert!(parse_gguf(&b).is_err());
+    }
+
+    #[test]
+    fn arrays_nest_up_to_the_limit() {
+        assert!(parse_gguf(&nested(MAX_ARRAY_DEPTH)).is_ok());
+        assert!(parse_gguf(&nested(MAX_ARRAY_DEPTH + 1)).is_err());
+        assert!(parse_gguf(&nested(100_000)).is_err());
+    }
+
+    #[test]
+    fn an_alignment_of_zero_is_an_error() {
+        let mut b = b"GGUF".to_vec();
+        b.extend_from_slice(&3u32.to_le_bytes());
+        b.extend_from_slice(&0u64.to_le_bytes());
+        b.extend_from_slice(&1u64.to_le_bytes());
+        let key = "general.alignment";
+        b.extend_from_slice(&(key.len() as u64).to_le_bytes());
+        b.extend_from_slice(key.as_bytes());
+        b.extend_from_slice(&4u32.to_le_bytes());
+        b.extend_from_slice(&0u32.to_le_bytes());
+        assert!(parse_gguf(&b).is_err());
     }
 }
