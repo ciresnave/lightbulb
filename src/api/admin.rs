@@ -1804,21 +1804,46 @@ mod tests {
     /// reports genuine zeros, not the typed `unavailable_on_backend` signal.
     #[tokio::test]
     async fn scheduler_stats_reports_real_memory_and_real_scheduler_fields_when_idle() {
-        let expected_used_bytes = sysinfo::System::new_all().used_memory();
+        // Used memory is system-wide, so other processes can move it by more
+        // than any fixed tolerance. Sample it on both sides of the request,
+        // and retry when the reading falls outside that bracket.
+        let mut sys = sysinfo::System::new();
+        let mut used_now = move || {
+            sys.refresh_memory();
+            sys.used_memory()
+        };
+        let mut attempts = 0;
+        let body: serde_json::Value = loop {
+            attempts += 1;
+            let before = used_now();
+            let req = Request::builder()
+                .method("GET")
+                .uri("/v1/lightbulb/admin/scheduler/stats")
+                .extension(key_info("admin"))
+                .body(Body::empty())
+                .unwrap();
+            let response = routes().with_state(state()).oneshot(req).await.unwrap();
+            assert_eq!(response.status(), StatusCode::OK);
+            let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+                .await
+                .unwrap();
+            let after = used_now();
+            let body: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
 
-        let req = Request::builder()
-            .method("GET")
-            .uri("/v1/lightbulb/admin/scheduler/stats")
-            .extension(key_info("admin"))
-            .body(Body::empty())
-            .unwrap();
-        let response = routes().with_state(state()).oneshot(req).await.unwrap();
-        assert_eq!(response.status(), StatusCode::OK);
-
-        let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
-            .await
-            .unwrap();
-        let body: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+            // Real memory reading, not null and not a hardcoded zero.
+            let actual = body["memory_usage_bytes"].as_u64().unwrap();
+            let low = before.min(after) / 10 * 9;
+            let high = before.max(after) / 10 * 11;
+            if (low..=high).contains(&actual) {
+                break body;
+            }
+            assert!(
+                attempts < 20,
+                "memory_usage_bytes {actual} outside {low}..={high} on {attempts} attempts: \
+                 full body: {body:?}"
+            );
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        };
 
         assert!(body["total_requests"].is_null(), "full body: {body:?}");
         assert!(body["completed_requests"].is_null(), "full body: {body:?}");
@@ -1831,17 +1856,6 @@ mod tests {
         assert!(
             body["unavailable_reason"].is_string(),
             "full body: {body:?}"
-        );
-
-        // Real memory reading, not null and not a hardcoded zero. Exact
-        // equality would be flaky (another process could change used
-        // memory between the two samples); a generous tolerance pins
-        // "real and in the right ballpark" without asserting a snapshot.
-        let actual = body["memory_usage_bytes"].as_u64().unwrap();
-        let tolerance = expected_used_bytes / 10; // 10%
-        assert!(
-            actual.abs_diff(expected_used_bytes) <= tolerance,
-            "expected memory_usage_bytes near {expected_used_bytes}, got {actual}: full body: {body:?}"
         );
 
         for field in [
