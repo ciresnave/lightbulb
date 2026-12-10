@@ -15,7 +15,23 @@ use instant_acme::{
     NewAccount, NewOrder, Order, OrderStatus, RetryPolicy,
 };
 
-use crate::tls::{AcmeChallengeHandler, with_acme_challenge};
+use crate::acme_challenge::{AcmeChallengeHandler, with_acme_challenge};
+use rustls::sign::CertifiedKey;
+use std::io::Cursor;
+
+/// A certificate chain and its key as rustls wants them; refuses a key that does not belong to the certificate.
+pub(crate) fn certified_key(cert_pem: &[u8], key_pem: &[u8]) -> Result<CertifiedKey> {
+    ensure_crypto_provider();
+    let certs = rustls_pemfile::certs(&mut Cursor::new(cert_pem)).collect::<Result<Vec<_>, _>>()?;
+    anyhow::ensure!(!certs.is_empty(), "No certificate found in PEM file");
+    let key = rustls_pemfile::private_key(&mut Cursor::new(key_pem))?
+        .context("No private key found in PEM file")?;
+    Ok(CertifiedKey::from_der(
+        certs,
+        key,
+        &rustls::crypto::ring::default_provider(),
+    )?)
+}
 
 /// What one issuance needs.
 pub(crate) struct IssueParams<'a> {

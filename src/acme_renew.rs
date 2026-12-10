@@ -5,14 +5,13 @@
 //! [`renew_forever`] asks the manager for a replacement when the cached certificate is inside the renewal window. A failed
 //! renewal keeps serving the current certificate and is retried.
 
-use std::io::Cursor;
 use std::sync::{Arc, RwLock};
 use std::time::Duration;
 
-use anyhow::{Context, Result};
 use rustls::server::{ClientHello, ResolvesServerCert};
 use rustls::sign::CertifiedKey;
 
+pub(crate) use crate::acme_issue::certified_key;
 use crate::tls::{AcmeChallengeHandler, CertificateManager};
 
 /// How often a running server looks at its certificate.
@@ -22,20 +21,6 @@ const RETRY_AFTER: Duration = Duration::from_secs(3600);
 
 /// The longest one renewal attempt may take.
 const ATTEMPT_LIMIT: Duration = Duration::from_secs(600);
-
-/// A certificate chain and its key as rustls wants them; refuses a key that does not belong to the certificate.
-pub(crate) fn certified_key(cert_pem: &[u8], key_pem: &[u8]) -> Result<CertifiedKey> {
-    crate::acme_issue::ensure_crypto_provider();
-    let certs = rustls_pemfile::certs(&mut Cursor::new(cert_pem)).collect::<Result<Vec<_>, _>>()?;
-    anyhow::ensure!(!certs.is_empty(), "No certificate found in PEM file");
-    let key = rustls_pemfile::private_key(&mut Cursor::new(key_pem))?
-        .context("No private key found in PEM file")?;
-    Ok(CertifiedKey::from_der(
-        certs,
-        key,
-        &rustls::crypto::ring::default_provider(),
-    )?)
-}
 
 /// The certificate new handshakes are answered with.
 #[derive(Debug)]
@@ -110,6 +95,7 @@ pub(crate) async fn renew_forever(
 mod tests {
     use super::*;
     use rustls::pki_types::{CertificateDer, ServerName};
+    use std::io::Cursor;
 
     fn pair(name: &str) -> (Vec<u8>, Vec<u8>) {
         let made = rcgen::generate_simple_self_signed(vec![name.to_string()]).unwrap();

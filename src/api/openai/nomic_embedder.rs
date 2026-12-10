@@ -18,7 +18,7 @@ use tokenizers::Tokenizer;
 use super::embeddings::{
     Embedded, Embedder, EmbeddingError, EmbeddingSpec, Pooling, bad, internal,
 };
-use crate::api::embedding_models::EmbeddingDevice;
+use crate::api::embedding_device::EmbeddingDevice;
 
 /// Open CUDA card `index`, or say why not. Without the `fuel-cuda` feature there is no card to open, which is
 /// an error here (never a CPU fallback).

@@ -1,5 +1,5 @@
-kind: two internal module cycles removed
+kind: internal module cycles removed
 ---
-`engine::decomposition` and `engine::state_persistence` no longer depend on each other, and neither do
-`multi_gpu::config` and `multi_gpu::topology` (ROADMAP G3). `DecompositionEngine::explore_problem_variants`
-and `ParallelismMode` moved to private modules; every public path is unchanged.
+The remaining five module cycles that CodeRipper's MOD-002 reported are gone (ROADMAP G3, G7 to G9): in
+`engine`, `multi_gpu`, `api`, `model_fuel`, and between `tls` and the ACME modules. Code moved between
+modules without behaviour changes, and every public path is unchanged.

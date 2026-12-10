@@ -18,6 +18,12 @@
 //! `kv_pool_bytes`): the serving path allocates it as soon as the model is
 //! loaded, so weights alone under-count what the device must hold.
 
+/// A generous block size: large enough that `kv_blocks_required`'s ceiling
+/// division wastes little, small enough that a short prompt does not reserve
+/// a whole extra block it will never use. Matches the block size fuel's own
+/// `multi_session.rs` test fixtures use.
+pub(crate) const KV_BLOCK_SIZE: usize = 16;
+
 use std::path::Path;
 
 use anyhow::bail;
@@ -199,7 +205,7 @@ impl KvShape {
 /// up to `context_length` tokens: `num_blocks * KV_BLOCK_SIZE` token slots
 /// (`BatchedServeConfig::new`), each holding K and V for every layer.
 pub(crate) fn kv_pool_bytes(shape: KvShape, max_batch_size: usize, context_length: usize) -> u64 {
-    let block = super::scheduled_llama_engine::KV_BLOCK_SIZE as u64;
+    let block = KV_BLOCK_SIZE as u64;
     let blocks =
         (max_batch_size.max(1) as u64).saturating_mul((context_length as u64).div_ceil(block));
     let tokens = blocks.saturating_mul(block);

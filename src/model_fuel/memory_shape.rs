@@ -11,8 +11,8 @@
 //! `PagedDecodeModel` (Fuel ROADMAP rows 117/118). Until then non-hybrids
 //! keep today's block-count budget and hybrids keep the qwen35 refusal.
 
+use super::preflight::KV_BLOCK_SIZE;
 use super::preflight::KvShape;
-use super::scheduled_llama_engine::KV_BLOCK_SIZE;
 
 /// What one session of a model costs in device memory, besides its weights.
 pub trait MemoryShape {
