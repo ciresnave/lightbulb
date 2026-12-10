@@ -6,9 +6,12 @@
 //! bytes the weights occupy once Fuel has loaded them (B17): for a GGUF,
 //! computed from the tensor directory, because Fuel keeps only `Q4_0`
 //! quantized and dequantizes every other dtype to f32 (Fuel PR #530 audit,
-//! 2026-10-30), so a Q4_K_M file is about 4x its size on disk. Otherwise the
+//! 2026-10-30), so a Q4_K_M file is about 4x its size on disk. For a
+//! SafeTensors directory, every tensor in the headers as f32, which is how it
+//! is loaded (B19): a bf16 checkpoint is twice its size on disk. Otherwise the
 //! on-disk size, a LOWER bound. The KV cache and activations come on top, so
-//! a pass is not a promise. **Fuel row 124 (K-quants stay quantized) makes
+//! a pass is not a promise: serving on the CPU needs well beyond this figure
+//! while it runs (ROADMAP B19). **Fuel row 124 (K-quants stay quantized) makes
 //! the GGUF estimate too high; delete `gguf_resident_bytes` then.**
 //!
 //! The KV pool is added to the figure for non-hybrid models (see
@@ -100,17 +103,73 @@ fn gguf_resident_bytes_of(path: &Path) -> Option<u64> {
     })
 }
 
-/// Bytes the weights at `path` will occupy on the serving device: for a
-/// `.gguf` the larger of the on-disk size and the resident estimate (never
-/// below the lower bound), else [`weights_lower_bound`].
-pub(crate) fn weights_resident_estimate(path: &Path) -> Option<u64> {
-    let on_disk = weights_lower_bound(path)?;
-    if path.is_file() {
-        if let Some(resident) = gguf_resident_bytes_of(path) {
-            return Some(resident.max(on_disk));
+/// Largest SafeTensors header this reads. Real ones are well under a few MiB.
+const MAX_SAFETENSORS_HEADER: u64 = 64 * 1024 * 1024;
+
+/// `(tensor name, element count)` for every tensor in the header of one
+/// SafeTensors file; `None` when the header cannot be read.
+fn safetensors_elements(file: &Path) -> Option<Vec<(String, u64)>> {
+    use std::io::Read;
+    let mut f = std::fs::File::open(file).ok()?;
+    let file_len = f.metadata().ok()?.len();
+    let mut len = [0u8; 8];
+    f.read_exact(&mut len).ok()?;
+    let len = u64::from_le_bytes(len);
+    if len > file_len.saturating_sub(8).min(MAX_SAFETENSORS_HEADER) {
+        return None;
+    }
+    let mut header = Vec::new();
+    f.take(len).read_to_end(&mut header).ok()?;
+    let header: serde_json::Map<String, serde_json::Value> =
+        serde_json::from_slice(&header).ok()?;
+    header
+        .into_iter()
+        .filter(|(name, _)| name != "__metadata__")
+        .map(|(name, tensor)| {
+            let elements = tensor
+                .get("shape")?
+                .as_array()?
+                .iter()
+                .try_fold(1u64, |n, d| Some(n.saturating_mul(d.as_u64()?)))?;
+            Some((name, elements))
+        })
+        .collect()
+}
+
+/// Bytes a SafeTensors directory's tensors occupy once loaded: the serving path
+/// (`load_llama_f32_from_dir`) widens every one to f32, and builds the output
+/// head from the embedding table when the checkpoint ties the two.
+fn safetensors_resident_bytes_of(dir: &Path) -> Option<u64> {
+    let mut total = 0u64;
+    let mut embedding = 0u64;
+    let mut has_head = false;
+    for file in super::loader::safetensors_files(dir).ok()? {
+        for (name, elements) in safetensors_elements(&file)? {
+            total = total.saturating_add(elements);
+            match name.as_str() {
+                "model.embed_tokens.weight" => embedding = elements,
+                "lm_head.weight" => has_head = true,
+                _ => {}
+            }
         }
     }
-    Some(on_disk)
+    if !has_head {
+        total = total.saturating_add(embedding);
+    }
+    Some(total.saturating_mul(4))
+}
+
+/// Bytes the weights at `path` will occupy on the serving device: the larger of
+/// the on-disk size and the resident estimate for a `.gguf` or a SafeTensors
+/// directory, and [`weights_lower_bound`] alone when no estimate can be read.
+pub(crate) fn weights_resident_estimate(path: &Path) -> Option<u64> {
+    let on_disk = weights_lower_bound(path)?;
+    let resident = if path.is_file() {
+        gguf_resident_bytes_of(path)
+    } else {
+        safetensors_resident_bytes_of(path)
+    };
+    Some(resident.map_or(on_disk, |r| r.max(on_disk)))
 }
 
 /// Bytes per KV element: the serving path runs f32 activations and keeps its
@@ -464,6 +523,69 @@ mod tests {
         )
         .unwrap();
         assert_eq!(weights_lower_bound(sharded.path()), Some(35));
+    }
+
+    /// A SafeTensors file holding BF16 tensors of the given shapes, data zeroed.
+    fn bf16_safetensors(tensors: &[(&str, &[u64])]) -> Vec<u8> {
+        let mut header = serde_json::Map::new();
+        let mut end = 0u64;
+        for (name, shape) in tensors {
+            let start = end;
+            end += shape.iter().product::<u64>() * 2;
+            header.insert(
+                (*name).to_string(),
+                serde_json::json!({"dtype": "BF16", "shape": shape, "data_offsets": [start, end]}),
+            );
+        }
+        header.insert("__metadata__".into(), serde_json::json!({"format": "pt"}));
+        let json = serde_json::to_vec(&header).unwrap();
+        let mut out = (json.len() as u64).to_le_bytes().to_vec();
+        out.extend(json);
+        out.resize(out.len() + end as usize, 0);
+        out
+    }
+
+    #[test]
+    fn a_safetensors_dir_is_counted_as_the_f32_it_is_loaded_as() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = bf16_safetensors(&[
+            ("model.embed_tokens.weight", &[100, 8]),
+            ("lm_head.weight", &[100, 8]),
+            ("model.norm.weight", &[8]),
+        ]);
+        std::fs::write(dir.path().join("model.safetensors"), file).unwrap();
+        assert_eq!(weights_resident_estimate(dir.path()), Some(1608 * 4));
+    }
+
+    #[test]
+    fn a_tied_head_is_counted_twice_because_the_loader_materialises_it() {
+        let dir = tempfile::tempdir().unwrap();
+        for (file, name, shape) in [
+            (
+                "a.safetensors",
+                "model.embed_tokens.weight",
+                &[100u64, 8][..],
+            ),
+            ("b.safetensors", "model.norm.weight", &[8][..]),
+        ] {
+            std::fs::write(dir.path().join(file), bf16_safetensors(&[(name, shape)])).unwrap();
+        }
+        std::fs::write(
+            dir.path().join("model.safetensors.index.json"),
+            r#"{"metadata":{},"weight_map":{"x":"a.safetensors","y":"b.safetensors"}}"#,
+        )
+        .unwrap();
+        assert_eq!(weights_resident_estimate(dir.path()), Some((1608) * 4));
+    }
+
+    #[test]
+    fn an_unparseable_safetensors_header_falls_back_to_the_on_disk_size() {
+        let dir = tempfile::tempdir().unwrap();
+        // A header length far beyond the file: nothing may be allocated for it.
+        let mut bytes = u64::MAX.to_le_bytes().to_vec();
+        bytes.extend([0u8; 32]);
+        std::fs::write(dir.path().join("model.safetensors"), bytes).unwrap();
+        assert_eq!(weights_resident_estimate(dir.path()), Some(40));
     }
 
     #[test]
