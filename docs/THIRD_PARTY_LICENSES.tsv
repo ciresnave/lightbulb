@@ -45,7 +45,7 @@ bumpalo@3.20.3		X									X
 bytecount@0.6.9		X									X					
 bytemuck@1.25.2		X									X					X
 bytemuck_derive@1.11.0		X									X					X
-byteorder@1.5.0											X				X	
+byteorder@1.5.1											X				X	
 byteorder-lite@0.1.0											X				X	
 bytes@1.12.1											X					
 bytesize@2.4.2		X														
@@ -144,7 +144,7 @@ fancy-regex@0.19.2											X
 fastrand@2.5.0		X									X					
 fdeflate@0.3.7		X									X					
 find-msvc-tools@0.1.9		X									X					
-fireline-grammar@0.15.0		X									X					
+fireline-grammar@0.19.0		X									X					
 flate2@1.1.9		X									X					
 float8@0.7.0											X					
 fluent-uri@0.4.1											X					
@@ -155,26 +155,26 @@ foreign-types-shared@0.1.1		X									X
 form_urlencoded@1.2.3		X									X					
 fraction@0.17.0		X									X					
 fs_extra@1.3.0											X					
-fuel@0.75.0		X									X					
-fuel-backend-contract@0.75.0		X									X					
-fuel-correctness-fixtures@0.75.0		X									X					
-fuel-cpu-backend@0.75.0		X									X					
-fuel-cpu-kernels@0.75.0		X									X					
-fuel-dispatch@0.75.0		X									X					
-fuel-formats@0.75.0		X									X					
-fuel-graph@0.75.0		X									X					
-fuel-hardware@0.75.0		X									X					
-fuel-hub@0.75.0		X									X					
-fuel-inference@0.75.0		X									X					
-fuel-ir@0.75.0		X									X					
-fuel-kv-pool@0.75.0		X									X					
-fuel-loaders@0.75.0		X									X					
-fuel-memory@0.75.0		X									X					
-fuel-model-llama@0.75.0		X									X					
-fuel-model-phi@0.75.0		X									X					
-fuel-quantized@0.75.0		X									X					
-fuel-tensor@0.75.0		X									X					
-fuel-transformers@0.75.0		X									X					
+fuel@0.87.0		X									X					
+fuel-backend-contract@0.87.0		X									X					
+fuel-correctness-fixtures@0.87.0		X									X					
+fuel-cpu-backend@0.87.0		X									X					
+fuel-cpu-kernels@0.87.0		X									X					
+fuel-dispatch@0.87.0		X									X					
+fuel-formats@0.87.0		X									X					
+fuel-graph@0.87.0		X									X					
+fuel-hardware@0.87.0		X									X					
+fuel-hub@0.87.0		X									X					
+fuel-inference@0.87.0		X									X					
+fuel-ir@0.87.0		X									X					
+fuel-kv-pool@0.87.0		X									X					
+fuel-loaders@0.87.0		X									X					
+fuel-memory@0.87.0		X									X					
+fuel-model-llama@0.87.0		X									X					
+fuel-model-phi@0.87.0		X									X					
+fuel-quantized@0.87.0		X									X					
+fuel-tensor@0.87.0		X									X					
+fuel-transformers@0.87.0		X									X					
 futures@0.3.33		X									X					
 futures-channel@0.3.34		X									X					
 futures-core@0.3.34		X									X					
@@ -470,7 +470,7 @@ serde@1.0.229		X									X
 serde-untagged@0.1.9		X									X					
 serde_core@1.0.229		X									X					
 serde_derive@1.0.229		X									X					
-serde_json@1.0.151		X									X					
+serde_json@1.0.157		X									X					
 serde_path_to_error@0.1.20		X									X					
 serde_plain@1.0.2		X									X					
 serde_repr@0.1.21		X									X					
@@ -629,11 +629,13 @@ windows-core@0.62.2		X									X
 windows-future@0.3.2		X									X					
 windows-implement@0.60.2		X									X					
 windows-interface@0.59.3		X									X					
+windows-link@0.101.0		X									X					
 windows-link@0.2.1		X									X					
 windows-numerics@0.3.1		X									X					
 windows-registry@0.6.1		X									X					
 windows-result@0.4.1		X									X					
 windows-strings@0.5.1		X									X					
+windows-sys@0.101.0		X									X					
 windows-sys@0.52.0		X									X					
 windows-sys@0.61.2		X									X					
 windows-targets@0.52.6		X									X					
@@ -666,10 +668,11 @@ zerocopy-derive@0.8.55		X		X							X
 zerofrom@0.1.8														X		
 zerofrom-derive@0.1.7														X		
 zeroize@1.9.0		X									X					
+zeroize_derive@1.5.0		X									X					
 zerotrie@0.2.4														X		
 zerovec@0.11.6														X		
 zerovec-derive@0.11.3														X		
-zip@9.2.2											X					
+zip@9.9.0											X					
 zmij@1.0.23											X					
 zune-core@0.5.1		X									X					X
 zune-jpeg@0.5.15		X									X					X
