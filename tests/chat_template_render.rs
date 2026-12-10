@@ -147,7 +147,7 @@ fn tojson_filter_is_supported() {
     let src = "{{ messages[0]['role'] | tojson }}|{{ [1, 2] | tojson }}";
     assert_eq!(
         tmpl(src).render(&msgs(), "<s>", "</s>").unwrap(),
-        "\"user\"|[1,2]"
+        "\"user\"|[1, 2]"
     );
 }
 
@@ -314,7 +314,7 @@ fn mistral_available_tools_branch_renders() {
         tmpl(src).render(&msgs(), "<s>", "</s>").unwrap(),
         "[AVAILABLE_TOOLS] [{\"type\": \"function\", \"function\": \
          {\"description\": \"Get the weather\", \"name\": \"get_weather\", \
-         \"parameters\": {\"type\":\"object\"}}}][/AVAILABLE_TOOLS]"
+         \"parameters\": {\"type\": \"object\"}}}][/AVAILABLE_TOOLS]"
     );
 }
 

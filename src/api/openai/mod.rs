@@ -11,6 +11,7 @@ pub mod embeddings_route;
 pub(crate) mod logprobs;
 pub mod models;
 pub mod nomic_embedder;
+pub(crate) mod reasoning;
 mod tool_parsers;
 
 use axum::{

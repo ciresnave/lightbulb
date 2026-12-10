@@ -50,6 +50,7 @@
 //! `encode` call. A legacy-join prompt and `/v1/completions`'s raw text carry
 //! no special tokens of their own and still need `true`.
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{LazyLock, Mutex};
@@ -92,6 +93,164 @@ fn cached_strftime_now(fmt: &str, now: chrono::DateTime<chrono::Local>) -> Resul
     Ok(rendered)
 }
 
+/// A JSON value as the template sees it.
+///
+/// Not `Value::from_serialize`: a dependency turns on serde_json's `arbitrary_precision`, under which a
+/// number serializes to anything but serde_json as the map `{"$serde_json::private::Number": "2"}`.
+fn template_value(json: &serde_json::Value) -> minijinja::Value {
+    use serde_json::Value as Json;
+    match json {
+        Json::Null => minijinja::Value::from(()),
+        Json::Bool(b) => minijinja::Value::from(*b),
+        Json::Number(n) => n
+            .as_i64()
+            .map(minijinja::Value::from)
+            .or_else(|| n.as_u64().map(minijinja::Value::from))
+            .or_else(|| n.as_f64().map(minijinja::Value::from))
+            .unwrap_or_else(|| minijinja::Value::from(n.to_string())),
+        Json::String(s) => minijinja::Value::from(s.as_str()),
+        Json::Array(items) => items.iter().map(template_value).collect(),
+        Json::Object(map) => map
+            .iter()
+            .map(|(k, v)| (k.as_str(), template_value(v)))
+            .collect::<std::collections::BTreeMap<_, _>>()
+            .into_iter()
+            .collect(),
+    }
+}
+
+/// `tojson` as `transformers` defines it for chat templates: Python's `json.dumps` with
+/// `ensure_ascii=False`, so `, ` and `: ` separators and no HTML escaping. minijinja's own filter writes
+/// no spaces, escapes `<`, `>`, `&` and `'`, and rejects the `ensure_ascii` argument.
+///
+/// Takes `ensure_ascii` and `indent`. Object keys come out in the order the value holds them, which for
+/// request JSON is sorted.
+fn tojson(
+    value: minijinja::Value,
+    kwargs: minijinja::value::Kwargs,
+) -> Result<String, minijinja::Error> {
+    let ensure_ascii: Option<bool> = kwargs.get("ensure_ascii")?;
+    let indent: Option<usize> = kwargs.get("indent")?;
+    kwargs.assert_all_used()?;
+
+    let json = write_json(&value, indent).map_err(|e| {
+        minijinja::Error::new(minijinja::ErrorKind::InvalidOperation, e.to_string())
+    })?;
+    Ok(match ensure_ascii {
+        Some(true) => escape_non_ascii(&json),
+        _ => json,
+    })
+}
+
+/// `value` on one line as `json.dumps` spaces it, or indented by `indent` spaces (at most 16).
+fn write_json(value: &minijinja::Value, indent: Option<usize>) -> serde_json::Result<String> {
+    let mut buf = Vec::new();
+    match indent {
+        Some(width) => {
+            let pad = " ".repeat(width.min(16));
+            let formatter = serde_json::ser::PrettyFormatter::with_indent(pad.as_bytes());
+            value.serialize(&mut serde_json::Serializer::with_formatter(
+                &mut buf, formatter,
+            ))?;
+        }
+        None => value.serialize(&mut serde_json::Serializer::with_formatter(
+            &mut buf,
+            PythonSpacing,
+        ))?,
+    }
+    Ok(String::from_utf8_lossy(&buf).into_owned())
+}
+
+/// Every non-ASCII character as `\uXXXX`. In JSON such a character can only occur inside a string, where the
+/// escape means the same character.
+fn escape_non_ascii(json: &str) -> String {
+    let mut ascii = String::with_capacity(json.len());
+    for c in json.chars() {
+        if c.is_ascii() {
+            ascii.push(c);
+        } else {
+            for unit in c.encode_utf16(&mut [0; 2]) {
+                ascii.push_str(&format!("\\u{unit:04x}"));
+            }
+        }
+    }
+    ascii
+}
+
+/// `json.dumps`'s default one-line separators.
+struct PythonSpacing;
+
+impl serde_json::ser::Formatter for PythonSpacing {
+    fn begin_array_value<W: ?Sized + std::io::Write>(
+        &mut self,
+        writer: &mut W,
+        first: bool,
+    ) -> std::io::Result<()> {
+        if first {
+            Ok(())
+        } else {
+            writer.write_all(b", ")
+        }
+    }
+
+    fn begin_object_key<W: ?Sized + std::io::Write>(
+        &mut self,
+        writer: &mut W,
+        first: bool,
+    ) -> std::io::Result<()> {
+        if first {
+            Ok(())
+        } else {
+            writer.write_all(b", ")
+        }
+    }
+
+    fn begin_object_value<W: ?Sized + std::io::Write>(
+        &mut self,
+        writer: &mut W,
+    ) -> std::io::Result<()> {
+        writer.write_all(b": ")
+    }
+}
+
+/// Rewrite `{% generation %}`/`{% endgeneration %}` to `{% with %}`/`{% endwith %}`.
+///
+/// `generation` is a `transformers` extension that marks assistant text for training masks; when
+/// rendering it only emits its body, in its own variable scope. minijinja cannot register new tags, and
+/// `with` does exactly that. Only the tag name changes, so `-`/`+` whitespace markers keep their effect.
+///
+/// A textual rewrite: the same characters inside a string literal or a `raw` block are rewritten too.
+fn generation_tags_as_with(source: &str) -> Cow<'_, str> {
+    if !source.contains("generation") {
+        return Cow::Borrowed(source);
+    }
+    let mut parts = source.split("{%");
+    let mut out = String::from(parts.next().unwrap_or_default());
+    for part in parts {
+        out.push_str("{%");
+        let body = part.strip_prefix(['-', '+']).unwrap_or(part).trim_start();
+        let renamed = [("generation", "with"), ("endgeneration", "endwith")]
+            .into_iter()
+            .find(|(tag, _)| {
+                body.strip_prefix(tag).is_some_and(|rest| {
+                    let rest = rest.trim_start();
+                    rest.strip_prefix(['-', '+'])
+                        .unwrap_or(rest)
+                        .starts_with("%}")
+                })
+            });
+        match renamed {
+            Some((tag, replacement)) => {
+                out.push_str(&part[..part.len() - body.len()]);
+                out.push_str(replacement);
+                out.push_str(&body[tag.len()..]);
+            }
+            None => out.push_str(part),
+        }
+    }
+    Cow::Owned(out)
+}
+
 /// Which tier produced the template.
 ///
 /// Recorded rather than discarded because a name-matched guess and a probed
@@ -117,6 +276,19 @@ pub enum Resolution {
     Probe,
     /// No template found. The caller falls back to the legacy join and logs.
     None,
+}
+
+/// The per-request template variables a client may set, as `chat_template_kwargs` (the vLLM name).
+///
+/// A variable left `None` is UNDEFINED in the template, so the template's own default applies. Any other key is
+/// refused rather than dropped: a client that asked for something should not be told it got it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TemplateKwargs {
+    #[serde(default)]
+    pub enable_thinking: Option<bool>,
+    #[serde(default)]
+    pub preserve_thinking: Option<bool>,
 }
 
 #[derive(Debug, Clone)]
@@ -163,6 +335,15 @@ impl ChatTemplate {
     /// redundant system message.
     pub fn supports_native_tools(&self) -> bool {
         self.source.contains("tools")
+    }
+
+    /// Whether this is the `poolside_v1` convention (the Laguna templates): reasoning in `<think>`, tool calls
+    /// as `<arg_key>`/`<arg_value>` pairs, turns in `<assistant>`. The last tells it from GLM's templates, which
+    /// share the other two.
+    pub fn is_poolside_v1(&self) -> bool {
+        ["<assistant>", "</think>", "<arg_key>"]
+            .iter()
+            .all(|tag| self.source.contains(tag))
     }
 
     /// Render `messages` into a prompt string.
@@ -229,6 +410,24 @@ impl ChatTemplate {
         bos_token: &str,
         eos_token: &str,
     ) -> anyhow::Result<String> {
+        self.render_json_with_kwargs(
+            messages,
+            tools,
+            bos_token,
+            eos_token,
+            TemplateKwargs::default(),
+        )
+    }
+
+    /// [`render_json_with_tools`](Self::render_json_with_tools) with the client's [`TemplateKwargs`] bound.
+    pub fn render_json_with_kwargs(
+        &self,
+        messages: &[serde_json::Value],
+        tools: Option<&[serde_json::Value]>,
+        bos_token: &str,
+        eos_token: &str,
+        kwargs: TemplateKwargs,
+    ) -> anyhow::Result<String> {
         let mut env = minijinja::Environment::new();
 
         // Match the Jinja2 dialect these templates were authored against.
@@ -267,6 +466,9 @@ impl ChatTemplate {
         // worked".
         env.set_unknown_method_callback(minijinja_contrib::pycompat::unknown_method_callback);
 
+        // `transformers` replaces Jinja's `tojson` with plain `json.dumps`; see `tojson`.
+        env.add_filter("tojson", tojson);
+
         // Templates call this to reject unsupported message orders. Without it
         // minijinja reports "unknown function", which reads like our bug.
         env.add_function("raise_exception", |msg: String| {
@@ -304,10 +506,11 @@ impl ChatTemplate {
                 .map_err(|msg| minijinja::Error::new(minijinja::ErrorKind::InvalidOperation, msg))
         });
 
-        env.add_template("chat", &self.source)?;
+        let source = generation_tags_as_with(&self.source);
+        env.add_template("chat", &source)?;
         let tmpl = env.get_template("chat")?;
 
-        let msgs = minijinja::Value::from_serialize(messages);
+        let msgs: minijinja::Value = messages.iter().map(template_value).collect();
 
         // `bos_token` goes into the prompt TEXT. Anything that tokenizes the
         // result must therefore pass `add_special_tokens = false`, or a
@@ -319,16 +522,22 @@ impl ChatTemplate {
             bos_token => bos_token,
             eos_token => eos_token,
             add_generation_prompt => true,
+            enable_thinking => optional_bool(kwargs.enable_thinking),
+            preserve_thinking => optional_bool(kwargs.preserve_thinking),
         };
         let out = match tools {
             Some(t) => tmpl.render(minijinja::context! {
-                tools => minijinja::Value::from_serialize(t),
+                tools => t.iter().map(template_value).collect::<minijinja::Value>(),
                 ..base
             })?,
             None => tmpl.render(base)?,
         };
         Ok(out)
     }
+}
+
+fn optional_bool(v: Option<bool>) -> minijinja::Value {
+    v.map_or(minijinja::Value::UNDEFINED, minijinja::Value::from)
 }
 
 pub const SIDECAR_NAME: &str = "lightbulb-chat-template.json";
@@ -1236,6 +1445,23 @@ impl ResolvedTemplate {
         )
     }
 
+    /// Render HF-shaped messages with this checkpoint's special tokens and the client's [`TemplateKwargs`].
+    /// `tools` is `None` for a request that offers none.
+    pub fn render_json_with_kwargs(
+        &self,
+        messages: &[serde_json::Value],
+        tools: Option<&[serde_json::Value]>,
+        kwargs: TemplateKwargs,
+    ) -> anyhow::Result<String> {
+        self.template.render_json_with_kwargs(
+            messages,
+            tools,
+            &self.tokens.bos,
+            &self.tokens.eos,
+            kwargs,
+        )
+    }
+
     /// Which tier produced the template.
     pub fn resolved_by(&self) -> Resolution {
         self.template.resolved_by
@@ -1705,7 +1931,7 @@ mod tool_history_tests {
             .unwrap();
         assert_eq!(
             out,
-            "user:weather in Paris?|assistant:[calls:get_weather({\"city\":\"Paris\"})]|tool:sunny[id:call_1][name:get_weather]|tools:1"
+            "user:weather in Paris?|assistant:[calls:get_weather({\"city\": \"Paris\"})]|tool:sunny[id:call_1][name:get_weather]|tools:1"
         );
 
         let raw = [RawMessage {
@@ -1761,5 +1987,82 @@ mod strftime_now_cache_tests {
     fn an_invalid_format_string_is_rejected() {
         let err = cached_strftime_now("%Q", chrono::Local::now()).unwrap_err();
         assert!(err.contains("unsupported format string"), "got {err:?}");
+    }
+}
+
+#[cfg(test)]
+mod generation_tag_tests {
+    use super::*;
+
+    fn render(source: &str) -> anyhow::Result<String> {
+        ChatTemplate {
+            source: source.to_string(),
+            resolved_by: Resolution::TokenizerConfig,
+        }
+        .render(&[], "", "")
+    }
+
+    #[test]
+    fn emits_its_body_with_every_whitespace_marker() {
+        for source in [
+            "a\n{% generation %}\nb\n{% endgeneration %}\nc",
+            "a\n{%- generation -%}\nb\n{%- endgeneration -%}\nc",
+            "a\n{%+ generation +%}\nb\n{%+ endgeneration +%}\nc",
+            "a\n  {%generation%}\nb\n  {%endgeneration%}\nc",
+        ] {
+            let plain = source
+                .replace("endgeneration", "endwith")
+                .replace("generation", "with");
+            assert_eq!(
+                render(source).unwrap(),
+                render(&plain).unwrap(),
+                "{source:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_set_inside_does_not_leak_out() {
+        let source = "{% set x = 'out' %}{% generation %}{% set x = 'in' %}{{ x }}{% endgeneration %} {{ x }}";
+        assert_eq!(render(source).unwrap(), "in out");
+    }
+
+    #[test]
+    fn other_text_is_left_alone_and_an_unclosed_tag_is_an_error() {
+        let source = "{% if add_generation_prompt %}generation {{ 'endgeneration' }}{% endif %}";
+        assert_eq!(generation_tags_as_with(source), source);
+        assert!(render("{% generation %}x").is_err());
+    }
+}
+
+#[cfg(test)]
+mod tojson_tests {
+    use super::*;
+
+    fn render(source: &str) -> String {
+        ChatTemplate {
+            source: source.to_string(),
+            resolved_by: Resolution::TokenizerConfig,
+        }
+        .render(&[], "", "")
+        .unwrap()
+    }
+
+    // Expected strings are `json.dumps(v, ensure_ascii=..., indent=...)` of the same value.
+    #[test]
+    fn writes_what_json_dumps_writes() {
+        let v = "{% set v = {'a': \"<é & '😀'>\", 'b': [1, 2.5, true, none], 'c': {}} %}";
+        assert_eq!(
+            render(&format!("{v}{{{{ v | tojson }}}}")),
+            r#"{"a": "<é & '😀'>", "b": [1, 2.5, true, null], "c": {}}"#
+        );
+        assert_eq!(
+            render(&format!("{v}{{{{ v | tojson(ensure_ascii=true) }}}}")),
+            r#"{"a": "<\u00e9 & '\ud83d\ude00'>", "b": [1, 2.5, true, null], "c": {}}"#
+        );
+        assert_eq!(
+            render("{{ {'a': [1, 2], 'b': {}} | tojson(indent=2) }}"),
+            "{\n  \"a\": [\n    1,\n    2\n  ],\n  \"b\": {}\n}"
+        );
     }
 }

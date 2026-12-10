@@ -8,6 +8,8 @@
 //! - Llama-3.1: `<|python_tag|>{"name": .., "parameters": {..}}` (several calls separated by `;`).
 //! - Mistral: `[TOOL_CALLS] [{"name": .., "arguments": {..}}, ..]`.
 //! - Qwen3.5 / Qwen3-Coder: `<tool_call><function=NAME><parameter=KEY>value</parameter></function></tool_call>`.
+//! - Laguna (`poolside_v1`): `<tool_call>NAME<arg_key>K</arg_key><arg_value>V</arg_value>..</tool_call>`.
+//!   Compared with vLLM's `poolside_v1_tool_parser.py` at commit `6a80b74`; no code is taken from it.
 //! - A bare JSON object (or array of objects) that is the WHOLE reply (Llama-3.1's JSON-only mode).
 //!
 //! Hermes / Qwen2.5 style `<tool_call>{json}</tool_call>` is parsed by `chat::extract_tool_calls`, which this
@@ -54,6 +56,7 @@ pub(crate) fn parse_family_calls(text: &str, tools: &[Tool]) -> Option<(String, 
     parse_python_tag(text, tools)
         .or_else(|| parse_mistral(text, tools))
         .or_else(|| parse_qwen_xml(text, tools))
+        .or_else(|| parse_poolside(text, tools))
         .or_else(|| parse_bare_json(text, tools))
 }
 
@@ -200,6 +203,55 @@ fn parse_function_block(body: &str, tools: &[Tool]) -> Option<ParsedCall> {
 }
 
 fn parse_qwen_xml(text: &str, tools: &[Tool]) -> Option<(String, Vec<ParsedCall>)> {
+    parse_call_blocks(text, tools, parse_function_block)
+}
+
+/// A Laguna argument: the text verbatim (whitespace in code matters), unless the schema says it is some other
+/// JSON type, which is how the template wrote it.
+fn poolside_value(raw: &str, ty: Option<&str>) -> Value {
+    match ty {
+        Some("integer" | "number" | "boolean" | "object" | "array" | "null") => {
+            serde_json::from_str(raw.trim()).unwrap_or_else(|_| Value::String(raw.to_string()))
+        }
+        _ => Value::String(raw.to_string()),
+    }
+}
+
+/// `NAME` then any number of `<arg_key>K</arg_key><arg_value>V</arg_value>`.
+fn parse_poolside_block(body: &str, tools: &[Tool]) -> Option<ParsedCall> {
+    let (name, mut rest) = body.split_at(body.find("<arg_key>").unwrap_or(body.len()));
+    let name = name.trim();
+    if !is_offered(tools, name) {
+        return None;
+    }
+    let mut args = Map::new();
+    while let Some((_, after)) = rest.split_once("<arg_key>") {
+        let (key, after) = after.split_once("</arg_key>")?;
+        let (_, after) = after.split_once("<arg_value>")?;
+        let (value, next) = after.split_once("</arg_value>")?;
+        let key = key.trim();
+        args.insert(
+            key.to_string(),
+            poolside_value(value, schema_type(tools, name, key)),
+        );
+        rest = next;
+    }
+    Some(ParsedCall {
+        name: name.to_string(),
+        arguments: Value::Object(args),
+    })
+}
+
+fn parse_poolside(text: &str, tools: &[Tool]) -> Option<(String, Vec<ParsedCall>)> {
+    parse_call_blocks(text, tools, parse_poolside_block)
+}
+
+/// Every `<tool_call>..</tool_call>` block that `block` can read, with the prose before the first.
+fn parse_call_blocks(
+    text: &str,
+    tools: &[Tool],
+    block: fn(&str, &[Tool]) -> Option<ParsedCall>,
+) -> Option<(String, Vec<ParsedCall>)> {
     let first = text.find(CALL_OPEN)?;
     let mut calls = Vec::new();
     let mut rest = &text[first..];
@@ -209,7 +261,7 @@ fn parse_qwen_xml(text: &str, tools: &[Tool]) -> Option<(String, Vec<ParsedCall>
         let Some(end) = after.find(CALL_CLOSE) else {
             break;
         };
-        calls.extend(parse_function_block(&after[..end], tools));
+        calls.extend(block(&after[..end], tools));
         rest = &after[end + CALL_CLOSE.len()..];
     }
     finish(&text[..first], calls)
@@ -285,6 +337,35 @@ mod tests {
         let numeric = "<tool_call>\n<function=get_weather>\n<parameter=city>\n12345\n</parameter>\n</function>\n</tool_call>";
         let (_, calls) = parse_family_calls(numeric, &t).unwrap();
         assert_eq!(calls[0].arguments, serde_json::json!({"city": "12345"}));
+    }
+
+    #[test]
+    fn poolside_reads_arguments_and_types_them_from_the_schema() {
+        let t = tools();
+        let text = "Looking.<tool_call>get_weather<arg_key>city</arg_key><arg_value>12345</arg_value><arg_key>days</arg_key><arg_value>3</arg_value></tool_call><tool_call>get_time</tool_call>";
+        let (lead, calls) = parse_family_calls(text, &t).unwrap();
+        assert_eq!(lead, "Looking.");
+        assert_eq!(
+            calls,
+            [
+                call(
+                    "get_weather",
+                    serde_json::json!({"city": "12345", "days": 3})
+                ),
+                call("get_time", serde_json::json!({})),
+            ]
+        );
+        // The newline form vLLM also accepts; a string value keeps its own whitespace.
+        let spaced = "<tool_call>get_weather\n<arg_key>city</arg_key>\n<arg_value> a\n b </arg_value>\n</tool_call>";
+        let (_, calls) = parse_family_calls(spaced, &t).unwrap();
+        assert_eq!(calls[0].arguments, serde_json::json!({"city": " a\n b "}));
+        for not_a_call in [
+            "<tool_call>rm_rf<arg_key>a</arg_key><arg_value>b</arg_value></tool_call>",
+            "<tool_call>get_weather<arg_key>city</arg_key></tool_call>",
+            "<tool_call>get_time",
+        ] {
+            assert!(parse_family_calls(not_a_call, &t).is_none(), "{not_a_call}");
+        }
     }
 
     #[test]

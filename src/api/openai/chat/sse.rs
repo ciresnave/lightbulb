@@ -20,7 +20,11 @@ pub(super) fn create_chat_stream(
     // `create_chat_completion` leaves behind — the endpoint looks correct,
     // returns 200, and prompts a chat model like a base model on every
     // `"stream": true` request.
-    let prompt = build_prompt(&state, &request.messages);
+    let prompt = build_prompt(
+        &state,
+        &request.messages,
+        request.chat_template_kwargs.unwrap_or_default(),
+    );
 
     let max_new_tokens = request.max_tokens.unwrap_or(100);
     let model = request.model.clone();
@@ -46,6 +50,12 @@ pub(super) fn create_chat_stream(
         .is_some_and(|o| o.include_usage);
     // Same reason as the other clones above.
     let queue_depth = state.queue_depth.clone();
+
+    let splitter = crate::api::openai::reasoning::starts_in_reasoning(
+        model_entry.chat_template.as_deref(),
+        &prompt.text,
+    )
+    .then(crate::api::openai::reasoning::Splitter::new);
 
     // If a model runner is available, create a streaming job
     if let Some(tx) = model_entry.inference_tx {
@@ -149,6 +159,8 @@ pub(super) fn create_chat_stream(
             pending_usage: Option<serde_json::Value>,
             // The logprob entry that arrived ahead of its token, attached to that token's chunk.
             pending_logprob: Option<crate::engine::model_runner::TokenLogprob>,
+            // `Some` when the reply starts inside reasoning.
+            splitter: Option<crate::api::openai::reasoning::Splitter>,
             // Held only so its `Drop` runs when THIS struct is dropped --
             // i.e. when the stream itself ends, whether that's normal
             // completion or the client disconnecting early -- not when
@@ -162,6 +174,7 @@ pub(super) fn create_chat_stream(
             done: false,
             pending_usage: None,
             pending_logprob: None,
+            splitter,
             _queue_depth_guard: queue_depth_guard,
         };
         let token_stream = stream::unfold(state, move |mut st| {
@@ -216,16 +229,37 @@ pub(super) fn create_chat_stream(
                         return Some((sse_event(Event::default().comment("")), st));
                     }
                     Ok(Some(Ok(StreamItem::Token(token_text)))) => {
+                        let (reasoning, content) = match st.splitter.as_mut() {
+                            Some(s) => s.push(&token_text),
+                            None => (String::new(), token_text.clone()),
+                        };
+                        let split = st.splitter.is_some();
+                        // Held back whole, as a possible start of `</think>`: nothing to send yet.
+                        if split && reasoning.is_empty() && content.is_empty() {
+                            st.pending_logprob = None;
+                            st.is_first = first;
+                            return Some((sse_event(Event::default().comment("")), st));
+                        }
+                        let mut delta = serde_json::json!({
+                            "role": if first { Some("assistant") } else { None },
+                        });
+                        if !reasoning.is_empty() {
+                            delta["reasoning_content"] = serde_json::json!(reasoning);
+                        }
+                        let whole_token = content == token_text;
+                        if !split || !content.is_empty() {
+                            delta["content"] = serde_json::json!(content);
+                        }
                         let mut choice = serde_json::json!({
                             "index": 0,
-                            "delta": {
-                                "role": if first { Some("assistant") } else { None },
-                                "content": token_text
-                            },
+                            "delta": delta,
                             "finish_reason": None::<String>
                         });
+                        // Logprobs describe the answer only.
                         if let Some(lp) = st.pending_logprob.take() {
-                            choice["logprobs"] = super::super::logprobs::chat_json(&[lp]);
+                            if whole_token {
+                                choice["logprobs"] = super::super::logprobs::chat_json(&[lp]);
+                            }
                         }
                         sse_event(
                             Event::default().data(
@@ -261,6 +295,12 @@ pub(super) fn create_chat_stream(
                         } else {
                             st.done = true;
                         }
+                        // Reasoning still held back goes out with the closing chunk.
+                        let held = st.splitter.as_mut().map(|s| s.finish());
+                        let delta = match held.filter(|h| !h.is_empty()) {
+                            Some(h) => serde_json::json!({ "reasoning_content": h }),
+                            None => serde_json::json!({}),
+                        };
                         sse_event(
                             Event::default().data(
                                 serde_json::json!({
@@ -270,7 +310,7 @@ pub(super) fn create_chat_stream(
                                     "model": model,
                                     "choices": [{
                                         "index": 0,
-                                        "delta": {},
+                                        "delta": delta,
                                         "finish_reason": finish_reason.as_str()
                                     }]
                                 })

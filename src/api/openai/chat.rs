@@ -28,6 +28,7 @@ fn sse_event(event: Event) -> Result<Event, Infallible> {
 }
 
 use crate::api::AppState;
+use crate::api::chat_template::TemplateKwargs;
 use crate::api::model_select::{hold, scope_to_model};
 
 mod response_format;
@@ -126,6 +127,11 @@ pub struct ChatCompletionRequest {
     /// `tools` or `lightbulb.output_contract` (400).
     #[serde(default)]
     pub response_format: Option<serde_json::Value>,
+
+    /// `chat_template_kwargs` (vLLM): `enable_thinking` and `preserve_thinking`, bound as variables of the
+    /// checkpoint's chat template. A template that does not read them ignores them. Any other key is refused.
+    #[serde(default)]
+    pub chat_template_kwargs: Option<TemplateKwargs>,
 
     /// Lightbulb-specific extensions
     #[serde(default)]
@@ -232,6 +238,15 @@ pub struct ChatMessage {
     /// the result for.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_call_id: Option<String>,
+
+    /// The reasoning that preceded `content`, when the model's reply separates the two (see `reasoning`). Also
+    /// accepted in a caller's history, where a template that shows earlier reasoning reads it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reasoning_content: Option<String>,
+
+    /// vLLM's name for `reasoning_content`; accepted in history, never sent.
+    #[serde(default, skip_serializing)]
+    pub reasoning: Option<String>,
 }
 
 /// Lightbulb-specific request extensions
@@ -596,10 +611,11 @@ fn replay_frames(resp: &ChatCompletionResponse, include_usage: bool) -> Vec<serd
         return Vec::new();
     };
     let msg = &choice.message;
-    let mut frames = vec![chunk(
-        serde_json::json!({"role": "assistant", "content": msg.content}),
-        None,
-    )];
+    let mut first = serde_json::json!({"role": "assistant", "content": msg.content});
+    if let Some(reasoning) = &msg.reasoning_content {
+        first["reasoning_content"] = serde_json::json!(reasoning);
+    }
+    let mut frames = vec![chunk(first, None)];
     for (index, call) in msg.tool_calls.iter().flatten().enumerate() {
         let delta = serde_json::json!({"tool_calls": [{
             "index": index,
@@ -780,7 +796,7 @@ impl BuiltPrompt {
 ///    checkable against upstream at all — including
 ///    `rendering_uses_the_checkpoints_own_tokens`, whose whole assertion is that
 ///    the rendered text matches the checkpoint's own.
-fn build_prompt(state: &AppState, messages: &[ChatMessage]) -> BuiltPrompt {
+fn build_prompt(state: &AppState, messages: &[ChatMessage], kwargs: TemplateKwargs) -> BuiltPrompt {
     let raw: Vec<crate::contracts::validation::RawMessage> = messages
         .iter()
         .map(|m| crate::contracts::validation::RawMessage {
@@ -789,7 +805,26 @@ fn build_prompt(state: &AppState, messages: &[ChatMessage]) -> BuiltPrompt {
         })
         .collect();
 
-    build_prompt_from_raw(state.model().chat_template.as_deref(), &raw)
+    let mut values = role_and_content(&raw);
+    for (value, message) in values.iter_mut().zip(messages) {
+        add_reasoning(value, message);
+    }
+    build_prompt_from_values(
+        state.model().chat_template.as_deref(),
+        &raw,
+        &values,
+        kwargs,
+    )
+}
+
+/// Copies a history message's reasoning, under whichever name it came, into its template value.
+fn add_reasoning(value: &mut serde_json::Value, message: &ChatMessage) {
+    if let Some(r) = &message.reasoning_content {
+        value["reasoning_content"] = serde_json::json!(r);
+    }
+    if let Some(r) = &message.reasoning {
+        value["reasoning"] = serde_json::json!(r);
+    }
 }
 
 /// [`build_prompt`] over the contracts module's own message type, taking the
@@ -844,9 +879,27 @@ fn built_from_rendered(
     }
 }
 
+fn role_and_content(raw: &[crate::contracts::validation::RawMessage]) -> Vec<serde_json::Value> {
+    raw.iter()
+        .map(|m| serde_json::json!({ "role": m.role, "content": m.content }))
+        .collect()
+}
+
 pub(crate) fn build_prompt_from_raw(
     template: Option<&crate::api::chat_template::ResolvedTemplate>,
     raw: &[crate::contracts::validation::RawMessage],
+    kwargs: TemplateKwargs,
+) -> BuiltPrompt {
+    build_prompt_from_values(template, raw, &role_and_content(raw), kwargs)
+}
+
+/// [`build_prompt_from_raw`] where the template reads `values`, which may carry more than `raw` does; `raw` is
+/// what the legacy join uses.
+fn build_prompt_from_values(
+    template: Option<&crate::api::chat_template::ResolvedTemplate>,
+    raw: &[crate::contracts::validation::RawMessage],
+    values: &[serde_json::Value],
+    kwargs: TemplateKwargs,
 ) -> BuiltPrompt {
     // The one place the polarity is written down. Callers move the pair around
     // together, so there is no `!` at a call site to get backwards.
@@ -856,7 +909,7 @@ pub(crate) fn build_prompt_from_raw(
     };
 
     match template {
-        Some(t) => match t.render(raw) {
+        Some(t) => match t.render_json_with_kwargs(values, None, kwargs) {
             Ok(text) => built_from_rendered(t, text),
             // Per-request and rare, so `warn`: a template that resolved at
             // startup and then failed on a particular message list is a real
@@ -987,6 +1040,10 @@ async fn create_chat_completion(
     // If a model runner is available, enqueue the request and wait for generated text.
     let model_entry = state.model();
     if let Some(tx) = &model_entry.inference_tx {
+        let in_reasoning = super::reasoning::starts_in_reasoning(
+            model_entry.chat_template.as_deref(),
+            &prompt.text,
+        );
         let result = run_inference_once(
             tx,
             &state.queue_depth,
@@ -1037,6 +1094,15 @@ async fn create_chat_completion(
             result.finish_reason
         };
 
+        // Reasoning comes off before anything reads the answer: a tool call the model only considered is not one.
+        let (reasoning, text, answer_at) = if in_reasoning {
+            let (reasoning, answer) = super::reasoning::split(&text);
+            let reasoning = (!reasoning.is_empty()).then(|| reasoning.to_string());
+            (reasoning, answer.to_string(), text.len() - answer.len())
+        } else {
+            (None, text, 0)
+        };
+
         // Only look for the tag when the request actually offered tools: a
         // model can produce this exact text sequence coincidentally (or a
         // caller's own prior assistant turn can contain literal `<tool_call>`
@@ -1056,7 +1122,8 @@ async fn create_chat_completion(
         };
         // Built from the content actually returned: a tool call's markup is not content, nor are its tokens.
         let logprobs = extras.logprobs.map(|_| {
-            super::logprobs::chat_json(super::logprobs::within_text(&result.logprobs, &content))
+            let answer = super::reasoning::logprobs_from(&result.logprobs, answer_at);
+            super::logprobs::chat_json(super::logprobs::within_text(answer, &content))
         });
 
         return Ok(ChatCompletionResponse {
@@ -1072,6 +1139,8 @@ async fn create_chat_completion(
                     name: None,
                     tool_calls,
                     tool_call_id: None,
+                    reasoning_content: reasoning,
+                    reasoning: None,
                 },
                 finish_reason: finish_reason.as_str().to_string(),
                 logprobs,
@@ -1108,6 +1177,8 @@ async fn create_chat_completion(
                 name: None,
                 tool_calls: None,
                 tool_call_id: None,
+                reasoning_content: None,
+                reasoning: None,
             },
             finish_reason: "stop".to_string(),
             logprobs: None,
@@ -1402,6 +1473,7 @@ async fn create_chat_completion_with_contract(
     // Cloned/copied out of `state` before the closure, because the closure
     // must be `Fn` and outlives this borrow.
     let template = state.model().chat_template;
+    let kwargs = request.chat_template_kwargs.unwrap_or_default();
     // ONE deadline for the whole contract call, not a fresh `timeout_ms`
     // per attempt (Sourcery review of #155): `execute_contract` retries up
     // to `max_attempts` times and falls back across contracts, awaiting
@@ -1440,7 +1512,9 @@ async fn create_chat_completion_with_contract(
         move |msgs: Vec<RawMessage>| {
             let tx = tx.clone();
             let queue_depth = queue_depth.clone();
-            let prompt = build_prompt_from_raw(template.as_deref(), &msgs);
+            let prompt = build_prompt_from_raw(template.as_deref(), &msgs, kwargs);
+            let in_reasoning =
+                super::reasoning::starts_in_reasoning(template.as_deref(), &prompt.text);
             let remaining_ms = deadline
                 .saturating_duration_since(std::time::Instant::now())
                 .as_millis()
@@ -1461,6 +1535,7 @@ async fn create_chat_completion_with_contract(
                     priority,
                 )
                 .await
+                .map(|r| super::reasoning::answer_only(r, in_reasoning))
             }
         },
     )
@@ -1525,6 +1600,8 @@ fn build_contract_response(
                 name: None,
                 tool_calls: None,
                 tool_call_id: None,
+                reasoning_content: None,
+                reasoning: None,
             },
             finish_reason,
             logprobs: None,
@@ -1839,6 +1916,8 @@ mod tests {
             name: None,
             tool_calls: None,
             tool_call_id: None,
+            reasoning_content: None,
+            reasoning: None,
         }]
     }
 
@@ -1870,7 +1949,7 @@ mod tests {
              this test would be measuring the legacy join"
         );
 
-        let built = build_prompt(&state, &one_user_message());
+        let built = build_prompt(&state, &one_user_message(), Default::default());
         let tok = tokenizers::Tokenizer::from_file(dir.join("tokenizer.json"))
             .expect("loading the fixture tokenizer");
 
@@ -1926,7 +2005,7 @@ mod tests {
         // template — not a contrived value.
         let state = state_with(None);
 
-        let built = build_prompt(&state, &one_user_message());
+        let built = build_prompt(&state, &one_user_message(), Default::default());
         assert_eq!(built.text, "user: Name the capital of France.");
         assert!(
             built.add_special_tokens,
@@ -1981,6 +2060,7 @@ mod tests {
                 role: "user".into(),
                 content: "hi".into(),
             }],
+            Default::default(),
         );
         assert!(
             !built.text.starts_with(&template.tokens.bos),
@@ -2011,6 +2091,7 @@ mod tests {
                 role: "user".into(),
                 content: "hi".into(),
             }],
+            Default::default(),
         );
         assert!(
             built.text.starts_with(&template.tokens.bos),
@@ -3883,6 +3964,8 @@ mod tests {
             name: None,
             tool_calls: None,
             tool_call_id: None,
+            reasoning_content: None,
+            reasoning: None,
         };
         let mut assistant = message("assistant", "");
         assistant.tool_calls = Some(vec![ToolCall {
@@ -3897,16 +3980,28 @@ mod tests {
         result.tool_call_id = Some("call_1".to_string());
 
         let with_history = [message("user", "weather?"), assistant, result];
-        let built = build_native_tools_prompt(&template, &with_history, &tools, &ToolDemand::Free)
-            .expect("renders");
+        let built = build_native_tools_prompt(
+            &template,
+            &with_history,
+            &tools,
+            &ToolDemand::Free,
+            Default::default(),
+        )
+        .expect("renders");
         assert_eq!(
             built.text,
-            "user:weather?|assistant:[calls:get_weather({\"city\":\"Paris\"})]|tool:sunny[id:call_1]|tools:get_weather"
+            "user:weather?|assistant:[calls:get_weather({\"city\": \"Paris\"})]|tool:sunny[id:call_1]|tools:get_weather"
         );
 
         let plain = [message("user", "hi")];
-        let built = build_native_tools_prompt(&template, &plain, &tools, &ToolDemand::Free)
-            .expect("renders");
+        let built = build_native_tools_prompt(
+            &template,
+            &plain,
+            &tools,
+            &ToolDemand::Free,
+            Default::default(),
+        )
+        .expect("renders");
         assert_eq!(built.text, "user:hi|tools:get_weather");
     }
 
@@ -4052,6 +4147,8 @@ mod tests {
                 name: None,
                 tool_calls: None,
                 tool_call_id: None,
+                reasoning_content: None,
+                reasoning: None,
             },
             ChatMessage {
                 role: "user".to_string(),
@@ -4059,6 +4156,8 @@ mod tests {
                 name: None,
                 tool_calls: None,
                 tool_call_id: None,
+                reasoning_content: None,
+                reasoning: None,
             },
         ];
         let out = inject_tools_instruction(&messages, &tools, &ToolDemand::Free);
@@ -4403,6 +4502,272 @@ mod tests {
         assert!(calls[0].function.arguments.contains("Paris"));
     }
 
+    /// `chat_template_kwargs.enable_thinking` reaches the prompt on every chat path that renders one: plain,
+    /// streaming, native tools and an output contract.
+    #[tokio::test]
+    async fn enable_thinking_reaches_the_prompt_on_every_chat_path() {
+        let template = "{% for m in messages %}<|{{ m['role'] }}|>{{ m['content'] }}{% endfor %}{% if tools %}{% for t in tools %}{{ t['function']['name'] }};{% endfor %}{% endif %}[thinking={{ enable_thinking }}]";
+        let contract = serde_json::json!({
+            "output_contract": {"type": "enum_choice", "choices": ["yes", "no"]},
+            "max_attempts": 1
+        });
+        let tools = serde_json::json!([{"type": "function", "function": {"name": "get_weather"}}]);
+        for (path, extra) in [
+            ("plain", serde_json::json!({})),
+            ("stream", serde_json::json!({"stream": true})),
+            ("tools", serde_json::json!({"tools": tools})),
+            ("contract", serde_json::json!({"lightbulb": contract})),
+        ] {
+            for (kwargs, want) in [
+                (
+                    serde_json::json!({"enable_thinking": true}),
+                    "[thinking=True]",
+                ),
+                (
+                    serde_json::json!({"enable_thinking": false}),
+                    "[thinking=False]",
+                ),
+                (serde_json::json!({}), "[thinking=]"),
+            ] {
+                let dir = checkpoint_with_template("thinking", template);
+                let resolved = crate::api::chat_template::resolve_for_serving(&dir)
+                    .expect("fixture must resolve a template");
+                let (tx, runner) = stub_runner();
+                let state = state_with_runner(Some(resolved), Some(tx));
+                let mut body = serde_json::json!({
+                    "model": "lightbulb-default",
+                    "messages": [{"role": "user", "content": "hi"}],
+                    "chat_template_kwargs": kwargs,
+                });
+                body.as_object_mut()
+                    .unwrap()
+                    .extend(extra.as_object().unwrap().clone());
+                let request: ChatCompletionRequest = serde_json::from_value(body).unwrap();
+                let response =
+                    chat_completions(State(state), axum::http::HeaderMap::new(), Json(request))
+                        .await
+                        .into_response();
+                let status = response.status();
+                // Drains a streamed body, which is what runs the stream to its end.
+                let _ = axum::body::to_bytes(response.into_body(), usize::MAX).await;
+                let jobs = runner.join().expect("stub runner panicked");
+                assert!(!jobs.is_empty(), "{path}: nothing was enqueued ({status})");
+                for (prompt, _) in &jobs {
+                    assert!(prompt.ends_with(want), "{path} {want}: {prompt:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn an_unknown_chat_template_kwarg_is_refused() {
+        let body = |kwargs: serde_json::Value| {
+            serde_json::from_value::<ChatCompletionRequest>(serde_json::json!({
+                "model": "test-model",
+                "messages": [],
+                "chat_template_kwargs": kwargs,
+            }))
+        };
+        let err = body(serde_json::json!({"thinking": true})).unwrap_err();
+        assert!(
+            err.to_string().contains("unknown field `thinking`"),
+            "{err}"
+        );
+        assert!(body(serde_json::json!({"enable_thinking": "yes"})).is_err());
+        // `null` for the whole object, and for one key, both mean "unset".
+        assert!(body(serde_json::Value::Null).is_ok());
+        assert!(body(serde_json::json!({"enable_thinking": null})).is_ok());
+    }
+
+    /// A state whose template is the real Laguna S 2.1 one, with a runner that answers `reply`, streamed one
+    /// character at a time.
+    fn laguna_state(reply: &'static str) -> (AppState, std::thread::JoinHandle<Vec<String>>) {
+        use crate::api::chat_template::{
+            ChatTemplate, Resolution, ResolvedTemplate, SpecialTokens,
+        };
+        use crate::engine::model_runner::{
+            CompletionResult, InferenceJob, ResponseMode, StreamItem,
+        };
+        let template = ResolvedTemplate {
+            template: ChatTemplate {
+                source: include_str!(
+                    "../../../tests/fixtures/laguna_chat_template/s-2.1.chat_template.jinja"
+                )
+                .to_string(),
+                resolved_by: Resolution::TokenizerConfig,
+            },
+            tokens: SpecialTokens::default(),
+        };
+        let (tx, rx) = std::sync::mpsc::sync_channel::<InferenceJob>(32);
+        let runner = std::thread::spawn(move || {
+            let mut prompts = Vec::new();
+            while let Ok(job) = rx.recv() {
+                prompts.push(job.prompt.clone());
+                match job.response_mode {
+                    ResponseMode::Complete(resp) => {
+                        let _ = resp.send(Ok(CompletionResult {
+                            text: reply.to_string(),
+                            prompt_tokens: 1,
+                            completion_tokens: 1,
+                            logprobs: Vec::new(),
+                            finish_reason: FinishReason::Stop,
+                        }));
+                    }
+                    ResponseMode::Streaming(chunks) => {
+                        for c in reply.chars() {
+                            let _ = chunks.send(Ok(StreamItem::Token(c.to_string())));
+                        }
+                        let _ = chunks.send(Ok(StreamItem::Done {
+                            finish_reason: FinishReason::Stop,
+                            prompt_tokens: 1,
+                            completion_tokens: 1,
+                        }));
+                    }
+                }
+            }
+            prompts
+        });
+        let state = state_with_runner(Some(std::sync::Arc::new(template)), Some(tx));
+        (state, runner)
+    }
+
+    async fn post_laguna(
+        reply: &'static str,
+        extra: serde_json::Value,
+    ) -> (axum::response::Response, Vec<String>) {
+        let (state, runner) = laguna_state(reply);
+        let mut body = serde_json::json!({
+            "model": "lightbulb-default",
+            "messages": [{"role": "user", "content": "hi"}],
+        });
+        body.as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        let request: ChatCompletionRequest = serde_json::from_value(body).unwrap();
+        let response = chat_completions(State(state), axum::http::HeaderMap::new(), Json(request))
+            .await
+            .into_response();
+        let (parts, body) = response.into_parts();
+        let bytes = axum::body::to_bytes(body, usize::MAX).await.unwrap();
+        let prompts = runner.join().expect("runner thread");
+        (
+            axum::response::Response::from_parts(parts, axum::body::Body::from(bytes)),
+            prompts,
+        )
+    }
+
+    /// The `reasoning_content` and `content` of a streamed reply, each joined.
+    fn joined_deltas(frames: &[serde_json::Value]) -> (String, String) {
+        let join = |key: &str| {
+            frames
+                .iter()
+                .filter_map(|f| f["choices"][0]["delta"][key].as_str())
+                .collect::<String>()
+        };
+        (join("reasoning_content"), join("content"))
+    }
+
+    #[tokio::test]
+    async fn laguna_reasoning_is_returned_apart_from_the_answer() {
+        const REPLY: &str = "Add </thin them.</think>4.";
+        let (response, prompts) = post_laguna(REPLY, serde_json::json!({})).await;
+        assert!(prompts[0].ends_with("<think>"), "{:?}", prompts[0]);
+        let message = json_body(response).await["choices"][0]["message"].clone();
+        assert_eq!(message["reasoning_content"], "Add </thin them.");
+        assert_eq!(message["content"], "4.");
+
+        let (response, _) = post_laguna(REPLY, serde_json::json!({"stream": true})).await;
+        let frames = sse_frames(response).await;
+        assert_eq!(
+            joined_deltas(&frames),
+            ("Add </thin them.".to_string(), "4.".to_string())
+        );
+
+        // Cut off while still reasoning: nothing is lost, and none of it is passed off as the answer.
+        let (response, _) = post_laguna("Hmm </th", serde_json::json!({"stream": true})).await;
+        assert_eq!(
+            joined_deltas(&sse_frames(response).await),
+            ("Hmm </th".to_string(), String::new())
+        );
+    }
+
+    #[tokio::test]
+    async fn laguna_with_thinking_off_has_no_reasoning() {
+        let off = serde_json::json!({"chat_template_kwargs": {"enable_thinking": false}});
+        let (response, prompts) = post_laguna("4.", off).await;
+        assert!(prompts[0].ends_with("</think>"), "{:?}", prompts[0]);
+        let message = json_body(response).await["choices"][0]["message"].clone();
+        assert_eq!(message["content"], "4.");
+        assert!(message.get("reasoning_content").is_none(), "{message}");
+    }
+
+    #[tokio::test]
+    async fn laguna_tool_calls_are_parsed_after_the_reasoning() {
+        const REPLY: &str = "I could <tool_call>get_weather</tool_call>.</think><tool_call>get_weather<arg_key>city</arg_key><arg_value>Paris</arg_value></tool_call>";
+        let tools = serde_json::json!([{"type": "function", "function": {"name": "get_weather"}}]);
+        for stream in [false, true] {
+            let (response, _) =
+                post_laguna(REPLY, serde_json::json!({"tools": tools, "stream": stream})).await;
+            let (message, finish) = if stream {
+                let frames = sse_frames(response).await;
+                let calls = frames
+                    .iter()
+                    .find_map(|f| f["choices"][0]["delta"].get("tool_calls"))
+                    .expect("a tool_calls delta")
+                    .clone();
+                let (reasoning, content) = joined_deltas(&frames);
+                (
+                    serde_json::json!({"reasoning_content": reasoning, "content": content, "tool_calls": calls}),
+                    frames.last().unwrap()["choices"][0]["finish_reason"].clone(),
+                )
+            } else {
+                let body = json_body(response).await;
+                (
+                    body["choices"][0]["message"].clone(),
+                    body["choices"][0]["finish_reason"].clone(),
+                )
+            };
+            assert_eq!(finish, "tool_calls", "stream={stream}");
+            assert_eq!(
+                message["reasoning_content"],
+                "I could <tool_call>get_weather</tool_call>."
+            );
+            assert_eq!(message["content"], "");
+            let calls = message["tool_calls"].as_array().unwrap();
+            assert_eq!(calls.len(), 1, "stream={stream}: {message}");
+            assert_eq!(calls[0]["function"]["arguments"], r#"{"city":"Paris"}"#);
+        }
+    }
+
+    /// Reasoning a client sends back in history reaches the template, with and without tools.
+    #[tokio::test]
+    async fn history_reasoning_reaches_the_template() {
+        for key in ["reasoning_content", "reasoning"] {
+            for tools in [
+                serde_json::json!(null),
+                serde_json::json!([{"type": "function", "function": {"name": "get_weather"}}]),
+            ] {
+                let mut assistant = serde_json::json!({"role": "assistant", "content": "4."});
+                assistant[key] = serde_json::json!("Add them.");
+                let messages = serde_json::json!([
+                    {"role": "user", "content": "2+2?"},
+                    assistant,
+                    {"role": "user", "content": "And 3+3?"},
+                ]);
+                let (_, prompts) = post_laguna(
+                    "x</think>6.",
+                    serde_json::json!({"messages": messages, "tools": tools}),
+                )
+                .await;
+                assert!(
+                    prompts[0].contains("<think>Add them.</think>4."),
+                    "{key}: {:?}",
+                    prompts[0]
+                );
+            }
+        }
+    }
+
     #[tokio::test]
     async fn a_template_that_ignores_tools_falls_back_to_the_injected_instruction() {
         let (response, prompts) = run_tools_request(TOOLS_IGNORING_TEMPLATE, "ignored-tools").await;
@@ -4491,6 +4856,8 @@ mod tests {
                         call("call_2", "get_time", "{}"),
                     ]),
                     tool_call_id: None,
+                    reasoning_content: None,
+                    reasoning: None,
                 },
                 finish_reason: finish.into(),
                 logprobs: None,

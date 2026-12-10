@@ -1,0 +1,46 @@
+{
+  "messages": [
+    {
+      "role": "user",
+      "content": "2+2?"
+    },
+    {
+      "role": "assistant",
+      "content": "4.",
+      "reasoning_content": "Add them."
+    },
+    {
+      "role": "user",
+      "content": "And 3+3?"
+    }
+  ],
+  "variants": {
+    "unset": {
+      "chat_template_kwargs": {},
+      "xs": "〈|EOS|〉<system>You are a helpful, conversationally-fluent assistant made by Poolside. You are here to be helpful to users through natural language conversations.</system>\n<user>2+2?</user>\n<assistant></think>4.</assistant>\n<user>And 3+3?</user>\n<assistant></think>",
+      "s": "〈|EOS|〉<system>You are a helpful, conversationally-fluent assistant made by Poolside. You are here to be helpful to users through natural language conversations.</system>\n<user>2+2?</user>\n<assistant><think>Add them.</think>4.</assistant>\n<user>And 3+3?</user>\n<assistant><think>"
+    },
+    "thinking_on": {
+      "chat_template_kwargs": {
+        "enable_thinking": true
+      },
+      "xs": "〈|EOS|〉<system>You are a helpful, conversationally-fluent assistant made by Poolside. You are here to be helpful to users through natural language conversations.</system>\n<user>2+2?</user>\n<assistant><think>Add them.</think>4.</assistant>\n<user>And 3+3?</user>\n<assistant><think>",
+      "s": "〈|EOS|〉<system>You are a helpful, conversationally-fluent assistant made by Poolside. You are here to be helpful to users through natural language conversations.</system>\n<user>2+2?</user>\n<assistant><think>Add them.</think>4.</assistant>\n<user>And 3+3?</user>\n<assistant><think>"
+    },
+    "thinking_off": {
+      "chat_template_kwargs": {
+        "enable_thinking": false
+      },
+      "xs": "〈|EOS|〉<system>You are a helpful, conversationally-fluent assistant made by Poolside. You are here to be helpful to users through natural language conversations.</system>\n<user>2+2?</user>\n<assistant></think>4.</assistant>\n<user>And 3+3?</user>\n<assistant></think>",
+      "s": "〈|EOS|〉<system>You are a helpful, conversationally-fluent assistant made by Poolside. You are here to be helpful to users through natural language conversations.</system>\n<user>2+2?</user>\n<assistant></think>4.</assistant>\n<user>And 3+3?</user>\n<assistant></think>"
+    },
+    "preserve_without_thinking": {
+      "chat_template_kwargs": {
+        "enable_thinking": false,
+        "preserve_thinking": true
+      },
+      "xs": "〈|EOS|〉<system>You are a helpful, conversationally-fluent assistant made by Poolside. You are here to be helpful to users through natural language conversations.</system>\n<user>2+2?</user>\n<assistant></think>4.</assistant>\n<user>And 3+3?</user>\n<assistant></think>",
+      "s": "〈|EOS|〉<system>You are a helpful, conversationally-fluent assistant made by Poolside. You are here to be helpful to users through natural language conversations.</system>\n<user>2+2?</user>\n<assistant><think>Add them.</think>4.</assistant>\n<user>And 3+3?</user>\n<assistant></think>"
+    }
+  }
+}
