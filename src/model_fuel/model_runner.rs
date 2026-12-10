@@ -27,7 +27,7 @@ impl ModelRunner {
     ///
     /// `dtype` must be unset or `f32`: this path serves f32 activations with
     /// f32 weights by construction. Any other value returns an
-    /// [`UnsupportedDtype`] error (nothing is spawned) rather than being
+    /// [`UnsupportedDtype`](crate::engine::model_runner::UnsupportedDtype) error (nothing is spawned) rather than being
     /// ignored. Silently serving f32 for a "bf16" request would be a lie
     /// about numerics; honouring it needs Fuel's F32-activation x BF16/F16
     /// weight matmul (fuel#489, 0.25.13+), which is not wired here yet.
