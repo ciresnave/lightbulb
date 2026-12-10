@@ -133,28 +133,37 @@ fn tojson(
     let indent: Option<usize> = kwargs.get("indent")?;
     kwargs.assert_all_used()?;
 
+    let json = write_json(&value, indent).map_err(|e| {
+        minijinja::Error::new(minijinja::ErrorKind::InvalidOperation, e.to_string())
+    })?;
+    Ok(match ensure_ascii {
+        Some(true) => escape_non_ascii(&json),
+        _ => json,
+    })
+}
+
+/// `value` on one line as `json.dumps` spaces it, or indented by `indent` spaces (at most 16).
+fn write_json(value: &minijinja::Value, indent: Option<usize>) -> serde_json::Result<String> {
     let mut buf = Vec::new();
-    let written = match indent {
+    match indent {
         Some(width) => {
             let pad = " ".repeat(width.min(16));
             let formatter = serde_json::ser::PrettyFormatter::with_indent(pad.as_bytes());
             value.serialize(&mut serde_json::Serializer::with_formatter(
                 &mut buf, formatter,
-            ))
+            ))?;
         }
         None => value.serialize(&mut serde_json::Serializer::with_formatter(
             &mut buf,
             PythonSpacing,
-        )),
-    };
-    written.map_err(|e| {
-        minijinja::Error::new(minijinja::ErrorKind::InvalidOperation, e.to_string())
-    })?;
-    let json = String::from_utf8_lossy(&buf).into_owned();
-    if ensure_ascii != Some(true) {
-        return Ok(json);
+        ))?,
     }
-    // Non-ASCII can only occur inside a JSON string, where `\uXXXX` means the same character.
+    Ok(String::from_utf8_lossy(&buf).into_owned())
+}
+
+/// Every non-ASCII character as `\uXXXX`. In JSON such a character can only occur inside a string, where the
+/// escape means the same character.
+fn escape_non_ascii(json: &str) -> String {
     let mut ascii = String::with_capacity(json.len());
     for c in json.chars() {
         if c.is_ascii() {
@@ -165,7 +174,7 @@ fn tojson(
             }
         }
     }
-    Ok(ascii)
+    ascii
 }
 
 /// `json.dumps`'s default one-line separators.
