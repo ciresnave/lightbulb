@@ -188,7 +188,7 @@ pub struct TensorInfo {
     pub name: String,
     /// Dimension sizes in the order the file lists them.
     pub dimensions: Vec<u64>,
-    /// The `ggml_type` number as read from the file; it need not be one [`TensorType`] names.
+    /// The `ggml_type` number as read from the file; it need not be a type this parser has a name for.
     pub tensor_type: u32,
     /// Where the tensor's bytes start, counted from [`GGUFHeader::tensor_data_offset`].
     pub offset: u64,
