@@ -21,13 +21,13 @@ use std::path::PathBuf;
 use std::sync::OnceLock;
 
 use lightbulb::api::chat_template::{ResolvedTemplate, resolve_for_serving};
+use lightbulb::api::openai::contract_runner::execute_contract_with_runner;
 use lightbulb::contracts::{
-    ContractOutput, OutputContractSpec,
-    executor::{ContractExecutionResult, execute_contract_with_runner},
-    validation::RawMessage,
+    ContractOutput, OutputContractSpec, executor::ContractExecutionResult, validation::RawMessage,
 };
-use lightbulb::engine::model_runner::{InferenceJob, ModelRunner, ResponseMode};
+use lightbulb::engine::model_runner::{InferenceJob, ResponseMode};
 use lightbulb::engine::{MemoryAwareConfig, MemoryAwareScheduler};
+use lightbulb::model_fuel::model_runner::ModelRunner;
 
 type RunnerTx = std::sync::mpsc::SyncSender<InferenceJob>;
 

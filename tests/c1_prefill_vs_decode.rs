@@ -61,8 +61,8 @@
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use lightbulb::api::{ApiConfig, AppState};
-use lightbulb::engine::model_runner::ModelRunner;
 use lightbulb::engine::{MemoryAwareScheduler, memory_aware_scheduler::MemoryAwareConfig};
+use lightbulb::model_fuel::model_runner::ModelRunner;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tower::ServiceExt;

@@ -11,11 +11,12 @@
 //! `LB_MODEL=<gguf> LIGHTBULB_DEVICE=cuda:0 cargo run --release --features fuel-cuda
 //!   --example pool_residency_probe` (GPU runs go through `gpu-run.ps1`).
 
-use lightbulb::engine::model_runner::{EngineOptions, InferenceJob, ModelRunner, ResponseMode};
+use lightbulb::engine::model_runner::{EngineOptions, InferenceJob, ResponseMode};
 use lightbulb::engine::{
     MemoryAwareScheduler, Priority, memory_aware_scheduler::MemoryAwareConfig,
 };
 use lightbulb::model_fuel::device_pool;
+use lightbulb::model_fuel::model_runner::ModelRunner;
 use std::process::Command;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;

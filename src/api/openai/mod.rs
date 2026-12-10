@@ -6,6 +6,7 @@
 
 pub mod chat;
 pub mod completions;
+pub mod contract_runner;
 pub mod embeddings;
 pub mod embeddings_route;
 pub(crate) mod logprobs;

@@ -37,12 +37,11 @@
 //! `LB_REPS` (3), `LB_CTX` (2048), `LB_GATE=1` (+ `LB_GATE_MAX_S`),
 //! `LB_ON_FIRST=1` (run the sharing arm first so a capped run still yields it).
 
-use lightbulb::engine::model_runner::{
-    EngineOptions, InferenceJob, ModelRunner, ResponseMode, StreamItem,
-};
+use lightbulb::engine::model_runner::{EngineOptions, InferenceJob, ResponseMode, StreamItem};
 use lightbulb::engine::{
     MemoryAwareScheduler, Priority, memory_aware_scheduler::MemoryAwareConfig,
 };
+use lightbulb::model_fuel::model_runner::ModelRunner;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::sync::{mpsc, oneshot};

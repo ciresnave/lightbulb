@@ -15,7 +15,8 @@ use axum::http::{Request, StatusCode};
 use tower::ServiceExt;
 
 use lightbulb::api::{ApiConfig, AppState};
-use lightbulb::engine::{MemoryAwareConfig, MemoryAwareScheduler, ModelRunner};
+use lightbulb::engine::{MemoryAwareConfig, MemoryAwareScheduler};
+use lightbulb::model_fuel::model_runner::ModelRunner;
 
 #[path = "support/gguf.rs"]
 #[allow(dead_code)]

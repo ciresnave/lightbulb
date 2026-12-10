@@ -9,7 +9,7 @@ pub use super::metadata_scheduling::{
     PipelineId as SchedulingPipelineId, Priority as RequestPriority, RequestMetadata, RequestTag,
     RoutingDecision, RoutingPolicy as MetadataRoutingPolicy,
 };
-pub use super::model_runner::{InferenceJob, InferenceRequestSender, ModelRunner};
+pub use super::model_runner::{InferenceJob, InferenceRequestSender};
 pub use super::moe_router::{
     ExpertId, MoeConfig, MoeRouter, RoutingError, RoutingPolicy, RoutingResult, RoutingStats,
     TokenAssignment, TokenIndex,

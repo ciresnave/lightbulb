@@ -31,7 +31,8 @@
 //! The inference callable is a generic `Fn(Vec<RawMessage>) -> impl
 //! Future<Output = anyhow::Result<CompletionResult>>`.  Production code passes
 //! a closure that renders through the model's chat template and wraps the
-//! `mpsc::Sender` to the model runner thread.  Tests pass a closure that
+//! `mpsc::Sender` to the model runner thread (both live in `api`, which this
+//! module does not depend on).  Tests pass a closure that
 //! returns scripted results, so every branch of this loop can be exercised
 //! without a real model.
 
@@ -40,106 +41,6 @@ use std::future::Future;
 use super::validation::{self, RawMessage};
 use super::{ContractOutput, ContractResult, OutputContractSpec};
 use crate::engine::model_runner::{CompletionResult, FinishReason};
-
-// ─── Convenience wrapper for ModelRunner-backed inference ──────────────────
-
-/// Run `execute_contract` using a live [`ModelRunner`] sender.
-///
-/// This is the public entry point for code that already holds an
-/// `mpsc::Sender<InferenceJob>` (e.g. integration tests, CLI tools) and
-/// doesn't want to wire up the closure manually.
-///
-/// `template` is the checkpoint's resolved chat template, exactly as
-/// `AppState.chat_template` holds it: `None` when no tier produced one, in
-/// which case each attempt falls back to the legacy join. It is a parameter
-/// rather than something this function resolves for itself because resolution
-/// reads files and its answer cannot change while the process runs — the HTTP
-/// server resolves once at startup, and a caller here should pass the same
-/// value rather than re-deriving a possibly different one.
-///
-/// [`ModelRunner`]: crate::engine::ModelRunner
-pub async fn execute_contract_with_runner(
-    tx: std::sync::mpsc::SyncSender<crate::engine::InferenceJob>,
-    template: Option<std::sync::Arc<crate::api::chat_template::ResolvedTemplate>>,
-    messages: &[RawMessage],
-    model_id: &str,
-    primary: &OutputContractSpec,
-    max_attempts: u32,
-    fallbacks: &[OutputContractSpec],
-    max_new_tokens: usize,
-    temperature: f64,
-) -> anyhow::Result<ContractExecutionResult> {
-    execute_contract(
-        messages,
-        model_id,
-        primary,
-        max_attempts,
-        fallbacks,
-        move |msgs: Vec<RawMessage>| {
-            let tx = tx.clone();
-            // The same builder `/v1/chat/completions` uses, which is the point:
-            // `add_special_tokens` is a property of the prompt, and letting
-            // this site decide it separately is how the two answers drift. A
-            // templated prompt already carries the checkpoint's BOS, so `true`
-            // here would send the model two — see `chat::build_prompt_from_raw`.
-            //
-            // Sharing the builder pins the logic, not this call: replacing it
-            // with `BuiltPrompt::raw(legacy_join(&msgs))` reverts the change
-            // here alone. `chat::tests::
-            // the_contract_path_renders_each_attempt_without_a_second_bos`
-            // guards this site specifically; its sibling
-            // `..._http_contract_path_...` guards the handler's call.
-            let prompt = crate::api::openai::chat::build_prompt_from_raw(
-                template.as_deref(),
-                &msgs,
-                Default::default(),
-            );
-            let in_reasoning = crate::api::openai::reasoning::starts_in_reasoning(
-                template.as_deref(),
-                &prompt.text,
-            );
-            async move {
-                use crate::engine::InferenceJob;
-                use crate::engine::model_runner::ResponseMode;
-                let (resp_tx, resp_rx) = tokio::sync::oneshot::channel();
-                let job = InferenceJob {
-                    id: uuid::Uuid::new_v4().to_string(),
-                    prompt: prompt.text,
-                    max_new_tokens,
-                    temperature,
-                    seed: None,
-                    extras: Default::default(),
-                    add_special_tokens: prompt.add_special_tokens,
-                    // This wrapper has no HTTP request to read a priority
-                    // header from (see `chat::priority_from_headers`) --
-                    // its callers are integration tests and CLI tools, not
-                    // the `/v1/chat/completions` handler.
-                    priority: crate::engine::Priority::Normal,
-                    response_mode: ResponseMode::Complete(resp_tx),
-                };
-                use std::sync::mpsc::TrySendError;
-                match tx.try_send(job) {
-                    Ok(()) => {}
-                    Err(TrySendError::Full(_)) => {
-                        return Err(anyhow::Error::new(
-                            crate::engine::model_runner::QueueFullError,
-                        ));
-                    }
-                    Err(TrySendError::Disconnected(_)) => {
-                        return Err(anyhow::anyhow!(
-                            "failed to send inference job: the model runner thread is gone"
-                        ));
-                    }
-                }
-                resp_rx
-                    .await
-                    .map_err(|e| anyhow::anyhow!("inference runner dropped: {}", e))?
-                    .map(|r| crate::api::openai::reasoning::answer_only(r, in_reasoning))
-            }
-        },
-    )
-    .await
-}
 
 // ─── Public result type ────────────────────────────────────────────────────
 
