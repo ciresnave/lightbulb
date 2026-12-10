@@ -243,3 +243,96 @@ mod prefill_vs_decode {
         }
     }
 }
+
+mod forward_properties {
+    //! Two properties of the cached forward pass, on the random-weight synthetic checkpoint (ROADMAP
+    //! C1): the CI-run twins of `c8_cache_capacity_does_not_leak_into_values` and
+    //! `c10_forward_returns_the_last_position_not_an_earlier_one` in `model_fuel_golden.rs`.
+
+    use super::support;
+    use fuel::Device;
+    use fuel::inference_context::{InferenceContext, KvCache};
+    use lightbulb::model_fuel::generate::{argmax, generate_greedy};
+    use lightbulb::model_fuel::loader::LoadedLlama;
+    use lightbulb::model_fuel::loader_f32::load_llama_f32_from_dir;
+
+    const PROMPT: [u32; 5] = [5, 9, 13, 21, 34];
+    const STEPS: usize = 4;
+
+    fn load() -> LoadedLlama {
+        let model = tempfile::tempdir().expect("tempdir");
+        support::write_synthetic_checkpoint(
+            model.path(),
+            &support::SyntheticArchitecture::default(),
+        )
+        .expect("writing the synthetic checkpoint");
+        load_llama_f32_from_dir(model.path()).expect("loading the synthetic checkpoint")
+    }
+
+    /// The logits of the prefill and of each greedy decode step, with a KV cache of `capacity` slots.
+    fn logits(
+        loaded: &LoadedLlama,
+        prompt: &[u32],
+        steps: usize,
+        capacity: usize,
+    ) -> Vec<Vec<f32>> {
+        let c = &loaded.config;
+        let device = Device::cpu();
+        let mut cache = KvCache::with_capacity(
+            c.n_layers,
+            c.n_kv_heads,
+            c.head_dim,
+            capacity,
+            fuel::DType::F32,
+            &device,
+        )
+        .expect("allocating the KV cache");
+        let mut ctx = InferenceContext::new(device);
+        let mut session = None;
+        let mut forward = |tokens: &[u32]| {
+            loaded
+                .model
+                .forward_with_kv_context_persistent(tokens, &mut cache, &mut ctx, &mut session)
+                .expect("forward")
+        };
+        let mut all = vec![forward(prompt)];
+        for _ in 0..steps {
+            let next = argmax(all.last().expect("at least the prefill"));
+            all.push(forward(&[next]));
+        }
+        all
+    }
+
+    fn bits(rows: &[Vec<f32>]) -> Vec<Vec<u32>> {
+        rows.iter()
+            .map(|r| r.iter().map(|x| x.to_bits()).collect())
+            .collect()
+    }
+
+    #[test]
+    fn cache_capacity_does_not_change_any_logit() {
+        let loaded = load();
+        let tight = PROMPT.len() + STEPS + 1;
+        let small = logits(&loaded, &PROMPT, STEPS, tight);
+        let large = logits(&loaded, &PROMPT, STEPS, tight + 40);
+        assert_eq!(small.len(), STEPS + 1);
+        // Without this, a forward that ignores its input would pass whatever the capacity did.
+        assert_ne!(bits(&small[..1]), bits(&small[1..2]));
+        assert_eq!(bits(&small), bits(&large));
+
+        // The loop above is what `generate_greedy` decides on.
+        let predicted: Vec<u32> = small[..STEPS].iter().map(|l| argmax(l)).collect();
+        let generated = generate_greedy(&loaded, &PROMPT, STEPS, None).expect("generating");
+        assert_eq!(predicted, generated);
+    }
+
+    #[test]
+    fn a_prefill_returns_the_logits_of_its_last_position() {
+        let loaded = load();
+        let full = logits(&loaded, &PROMPT, 0, PROMPT.len() + 1);
+        let short = logits(&loaded, &PROMPT[..PROMPT.len() - 1], 0, PROMPT.len() + 1);
+        // The two prompts agree at every position but the last, so a forward that returned a fixed
+        // earlier position would give bit-identical rows.
+        assert_ne!(bits(&full), bits(&short));
+    }
+}
