@@ -34,7 +34,9 @@ use persistant_relational::{Isolation, RelationalBackend, RelationalTx};
 #[derive(Debug, Clone, Serialize)]
 #[serde(tag = "status", content = "value", rename_all = "snake_case")]
 pub enum Metric<T> {
+    /// A real reading from the active backend.
     Live(T),
+    /// The active backend does not track this metric.
     UnavailableOnBackend,
 }
 
@@ -92,19 +94,28 @@ fn role_rank(role: &str) -> u8 {
 /// Cache statistics response
 #[derive(Debug, Clone, Serialize)]
 pub struct CacheStatsResponse {
+    /// Number of entries in the prefix cache.
     pub total_entries: Metric<usize>,
+    /// Bytes of KV pinned by retained prefixes; 0 when prefix retention is off.
     pub total_size_bytes: Metric<usize>,
+    /// Share of lookups that found a repeated prefix.
     pub hit_rate: Metric<f32>,
+    /// Number of entries evicted from the prefix cache.
     pub eviction_count: Metric<usize>,
+    /// Per-layer breakdown; always empty, because the prefix cache keeps none.
     pub layers: Vec<LayerCacheStats>,
 }
 
 /// Per-layer cache statistics
 #[derive(Debug, Clone, Serialize)]
 pub struct LayerCacheStats {
+    /// Index of the layer.
     pub layer_idx: usize,
+    /// Number of cache entries for the layer.
     pub entries: usize,
+    /// Bytes the layer's entries occupy.
     pub size_bytes: usize,
+    /// Compression ratio of the layer's entries.
     pub compression_ratio: f32,
 }
 
@@ -159,7 +170,9 @@ pub struct ClearCacheRequest {
 /// Clear cache response
 #[derive(Debug, Clone, Serialize)]
 pub struct ClearCacheResponse {
+    /// Entries held when the clear was requested.
     pub cleared_entries: usize,
+    /// Bytes those entries held when the clear was requested.
     pub freed_bytes: usize,
 }
 
@@ -228,18 +241,26 @@ async fn cache_clear(
 /// aggregate counts, independent of which backend is live.
 #[derive(Debug, Clone, Serialize)]
 pub struct SchedulerQueueResponse {
+    /// Requests waiting for a slot.
     pub pending_requests: Metric<usize>,
+    /// Requests that hold a slot.
     pub running_requests: Metric<usize>,
+    /// Per-request detail; always `None`, because the scheduler cannot enumerate its queue.
     pub queue: Option<Vec<QueuedRequest>>,
+    /// Why some of the above is missing.
     pub unavailable_reason: Option<String>,
 }
 
 /// Queued request info
 #[derive(Debug, Clone, Serialize)]
 pub struct QueuedRequest {
+    /// Identifier of the request.
     pub request_id: String,
+    /// Priority of the request.
     pub priority: String,
+    /// When the request was queued.
     pub queued_at: String,
+    /// Estimated token count of the request.
     pub estimated_tokens: usize,
 }
 
@@ -294,16 +315,27 @@ async fn scheduler_queue(State(state): State<AppState>) -> impl IntoResponse {
 /// of effort.
 #[derive(Debug, Clone, Serialize)]
 pub struct SchedulerStatsResponse {
+    /// Not tracked here (`None`); see `GET /metrics`.
     pub total_requests: Option<usize>,
+    /// Not tracked here (`None`); see `GET /metrics`.
     pub completed_requests: Option<usize>,
+    /// Not tracked here (`None`); see `GET /metrics`.
     pub failed_requests: Option<usize>,
+    /// Not tracked here (`None`); see `GET /metrics`.
     pub average_latency_ms: Option<f32>,
+    /// Not tracked here (`None`); see `GET /metrics`.
     pub throughput_tokens_per_sec: Option<f32>,
+    /// System memory in use, in bytes (the whole machine, not only this process).
     pub memory_usage_bytes: usize,
+    /// Requests that hold a slot.
     pub active_slots: Metric<usize>,
+    /// Requests waiting for a slot.
     pub queued_requests: Metric<usize>,
+    /// Bytes the scheduler accounts as in use.
     pub scheduler_memory_used_bytes: Metric<usize>,
+    /// The scheduler's eviction-pressure figure.
     pub eviction_pressure: Metric<f64>,
+    /// Why some of the above is missing.
     pub unavailable_reason: Option<String>,
 }
 
@@ -360,19 +392,28 @@ async fn scheduler_stats(State(state): State<AppState>) -> impl IntoResponse {
 /// System metrics response
 #[derive(Debug, Clone, Serialize)]
 pub struct SystemMetricsResponse {
+    /// System-wide CPU usage since the previous reading, in percent.
     pub cpu_usage_percent: f32,
+    /// Total system memory, in bytes.
     pub memory_total_bytes: usize,
+    /// System memory in use, in bytes.
     pub memory_used_bytes: usize,
+    /// Per-GPU readings; always empty, because no GPU telemetry source is wired.
     pub gpu_metrics: Vec<GpuMetrics>,
 }
 
 /// GPU metrics
 #[derive(Debug, Clone, Serialize)]
 pub struct GpuMetrics {
+    /// Index of the GPU.
     pub gpu_id: usize,
+    /// GPU utilization, in percent.
     pub utilization_percent: f32,
+    /// Total GPU memory, in bytes.
     pub memory_total_bytes: usize,
+    /// GPU memory in use, in bytes.
     pub memory_used_bytes: usize,
+    /// GPU temperature, in degrees Celsius.
     pub temperature_celsius: f32,
 }
 
@@ -473,6 +514,7 @@ pub struct ModelInfoResponse {
 /// One held model.
 #[derive(Debug, Clone, Serialize)]
 pub struct ModelInfo {
+    /// Name the model is served under.
     pub name: String,
     /// `"chat"` or `"embedding"`.
     pub kind: &'static str,
@@ -768,7 +810,9 @@ fn decode_inserted_key_row(
 /// Revoke an API key response
 #[derive(Debug, Clone, Serialize)]
 pub struct RevokeApiKeyResponse {
+    /// Id of the key named in the request.
     pub key_id: String,
+    /// Whether the key was revoked.
     pub revoked: bool,
 }
 
@@ -979,8 +1023,11 @@ async fn revoke_api_key(
 pub struct RotateApiKeyResponse {
     /// The new raw API key (only shown once!)
     pub api_key: String,
+    /// Id of the replacement key.
     pub key_id: String,
+    /// Role of the replacement key, copied from the original.
     pub role: String,
+    /// Id of the key that was replaced and revoked.
     pub rotated_from: String,
 }
 
