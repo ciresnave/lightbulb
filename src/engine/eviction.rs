@@ -18,6 +18,7 @@
 /// One loaded model, as the planner sees it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Resident {
+    /// Name of the model.
     pub name: String,
     /// Device bytes unloading it would free (the B9 estimate for that model).
     pub bytes: u64,
@@ -39,7 +40,9 @@ pub enum Plan {
 /// The idle models cannot free enough.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CannotMakeRoom {
+    /// Bytes that had to be free.
     pub needed: u64,
+    /// Bytes free at the time.
     pub free: u64,
     /// Bytes held by models that could be evicted (no request in flight).
     pub evictable: u64,

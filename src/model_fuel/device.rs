@@ -56,11 +56,15 @@ impl DeviceInfo {
 /// What `LIGHTBULB_DEVICE` asked for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Selector {
+    /// `auto` or empty: choose among the listed devices.
     Auto,
+    /// `cpu`.
     Cpu,
     /// `<backend>:<index>`.
     Index {
+        /// `cuda` or `vulkan`, in lower case.
         backend: String,
+        /// Device index within that backend.
         index: u32,
     },
     /// A case-insensitive substring of a device name.
@@ -128,8 +132,15 @@ impl Selector {
 /// The outcome of [`choose`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Choice {
+    /// Run on the CPU.
     Cpu,
-    Accelerator { backend: String, index: u32 },
+    /// Run on an accelerator.
+    Accelerator {
+        /// Backend the device belongs to.
+        backend: String,
+        /// Device index within that backend.
+        index: u32,
+    },
 }
 
 fn list(infos: &[DeviceInfo]) -> String {

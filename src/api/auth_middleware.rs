@@ -22,14 +22,18 @@ use persistant_relational::RelationalBackend;
 /// Error response
 #[derive(Debug, Clone, Serialize)]
 pub struct ErrorResponse {
+    /// What went wrong.
     pub error: ErrorDetail,
 }
 
 /// Error detail
 #[derive(Debug, Clone, Serialize)]
 pub struct ErrorDetail {
+    /// Human-readable description.
     pub message: String,
+    /// Error category.
     pub r#type: String,
+    /// Machine-readable code, when there is one.
     pub code: Option<String>,
 }
 
@@ -395,7 +399,9 @@ async fn record_auth_failure(state: &AppState, client_ip: std::net::IpAddr) -> R
 /// API key information stored in request extensions
 #[derive(Debug, Clone)]
 pub struct ApiKeyInfo {
+    /// ID of the API key that authenticated the request.
     pub api_key_id: uuid::Uuid,
+    /// Role attached to that key.
     pub role: String,
 }
 

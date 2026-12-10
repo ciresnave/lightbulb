@@ -61,18 +61,23 @@ use thiserror::Error;
 /// Errors that can occur during decomposition
 #[derive(Debug, Error)]
 pub enum DecompositionError {
+    /// The sub-problem dependencies form a cycle, so they have no execution order.
     #[error("Circular dependency detected: {0}")]
     CircularDependency(String),
 
+    /// Decomposition recursed past the configured `max_depth`; holds the depth reached.
     #[error("Maximum decomposition depth exceeded: {0}")]
     MaxDepthExceeded(usize),
 
+    /// The problem cannot be used, for example because its ID names no active decomposition.
     #[error("Invalid problem specification: {0}")]
     InvalidProblem(String),
 
+    /// A knowledge-base query failed.
     #[error("KB query failed: {0}")]
     KnowledgeBaseError(String),
 
+    /// Decomposing an existing problem again failed.
     #[error("Re-decomposition failed: {0}")]
     RedecompositionFailed(String),
 }
@@ -820,11 +825,17 @@ impl DecompositionEngine {
 /// Statistics about decomposition engine usage
 #[derive(Debug, Clone)]
 pub struct DecompositionStats {
+    /// Number of entries in the decomposition history.
     pub total_decompositions: usize,
+    /// History entries that used the structural strategy.
     pub structural_count: usize,
+    /// History entries that used the computational strategy.
     pub computational_count: usize,
+    /// History entries marked as re-decomposed.
     pub redecomposition_count: usize,
+    /// Mean knowledge coverage over the history; 0.0 when the history is empty.
     pub average_coverage: f64,
+    /// Number of decompositions the engine currently holds as active.
     pub active_decompositions: usize,
 }
 

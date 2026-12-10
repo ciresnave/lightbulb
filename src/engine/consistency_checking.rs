@@ -44,12 +44,15 @@ use thiserror::Error;
 /// Errors that can occur during consistency checking
 #[derive(Debug, Error)]
 pub enum ConsistencyError {
+    /// The fact to validate was empty or only whitespace.
     #[error("Empty fact")]
     EmptyFact,
 
+    /// Validation could not be completed.
     #[error("Validation failed: {0}")]
     ValidationFailed(String),
 
+    /// The natural-language-inference model could not be used.
     #[error("NLI model unavailable: {0}")]
     NliUnavailable(String),
 }
@@ -179,11 +182,17 @@ pub struct ConsistencyChecker {
 /// Statistics
 #[derive(Debug, Clone, Default)]
 pub struct CheckerStats {
+    /// Validations completed.
     pub total_validations: usize,
+    /// Direct contradictions found.
     pub contradictions_detected: usize,
+    /// Logical inconsistencies found.
     pub logical_conflicts: usize,
+    /// Temporal conflicts found.
     pub temporal_conflicts: usize,
+    /// Running mean validation time, in microseconds.
     pub avg_latency_us: u64,
+    /// Reported conflicts known to be wrong. The checker never updates this.
     pub false_positives: usize,
 }
 

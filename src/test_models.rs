@@ -183,6 +183,8 @@ pub const AWQ_PINNED_REVISION: &str = "9f607bee5fca19cba0bd2b383ba804c89385ea18"
 ///    `AWQ_MODEL_DIR_NAME`.
 pub const AWQ_MODEL_DIR_NAME: &str = "Qwen3-0.6B-AWQ";
 
+/// The AWQ test checkpoint's directory, or `None` if its weights are not found. An explicit
+/// `LIGHTBULB_AWQ_MODEL_DIR` is not fallen back from.
 pub fn awq_qwen3_dir() -> Option<PathBuf> {
     let has = |p: &PathBuf| p.join(WEIGHTS_SENTINEL).is_file();
 

@@ -45,10 +45,15 @@ use super::loader_gguf::bos_eos_from_metadata;
 /// A loaded GGUF-quantized Qwen3 model, plus everything a serving loop needs
 /// to drive it. Mirrors `loader.rs`'s `LoadedQuantizedLlama` field-for-field.
 pub struct LoadedQuantizedQwen3 {
+    /// The quantized model.
     pub model: QuantizedQwen3Model,
+    /// The model's shape and hyperparameters.
     pub config: Qwen3Config,
+    /// Tokenizer for this checkpoint.
     pub tokenizer: tokenizers::Tokenizer,
+    /// End-of-sequence token or tokens; `None` when the checkpoint declares none.
     pub eos: Option<LlamaEosToks>,
+    /// The device the weights were loaded onto.
     pub device: fuel::Device,
 }
 

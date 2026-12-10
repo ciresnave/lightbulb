@@ -51,20 +51,30 @@ impl SpeculativeMemoryEstimate {
 /// Configuration for quantization (AWQ, GPTQ, Marlin)
 #[derive(Debug, Clone)]
 pub struct QuantConfig {
+    /// Bits per quantized weight.
     pub bits: i32,
+    /// Number of weights sharing one set of quantization parameters.
     pub group_size: i32,
-    pub quant_method: String, // "awq", "gptq", "marlin"
+    /// Quantization method name: `"awq"`, `"gptq"` or `"marlin"`.
+    pub quant_method: String,
 }
 
 /// Simple transformer config for memory estimation
 #[derive(Debug, Clone)]
 pub struct SimpleTransformerConfig {
+    /// Number of tokens in the vocabulary.
     pub vocab_size: usize,
+    /// Width of the hidden states.
     pub hidden_size: usize,
+    /// Width of the feed-forward layer.
     pub intermediate_size: usize,
+    /// Number of transformer layers.
     pub num_hidden_layers: usize,
+    /// Number of attention heads.
     pub num_attention_heads: usize,
+    /// Number of key/value heads.
     pub num_key_value_heads: usize,
+    /// Weight data type; the estimate assumes F16 when `None`.
     pub dtype: Option<DType>,
 }
 

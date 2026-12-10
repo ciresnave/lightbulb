@@ -38,7 +38,9 @@ pub struct TlsConfig {
 pub enum CertificateSource {
     /// Use existing certificate files
     Existing {
+        /// Path of the certificate file.
         cert_path: PathBuf,
+        /// Path of the private key file.
         key_path: PathBuf,
     },
 

@@ -17,8 +17,11 @@ pub enum SplitStatus {
     Single,
     /// A shard. `missing` lists sibling file names absent from the directory.
     Split {
+        /// This shard's number, from 1.
         number: u32,
+        /// Number of shards in the set.
         count: u32,
+        /// Sibling shard file names that were not found.
         missing: Vec<String>,
     },
 }

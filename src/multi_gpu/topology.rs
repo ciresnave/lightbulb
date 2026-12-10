@@ -198,26 +198,44 @@ fn transfer_bandwidth_gbps(
 #[derive(Debug, Clone)]
 pub enum InterconnectTopology {
     /// NVLink (high bandwidth, low latency)
-    NVLink { bandwidth_gbps: f32 },
+    NVLink {
+        /// Mean estimated bandwidth over the device pairs, in GB/s.
+        bandwidth_gbps: f32,
+    },
 
     /// PCIe (lower bandwidth, higher latency)
-    PCIe { bandwidth_gbps: f32 },
+    PCIe {
+        /// Mean estimated bandwidth over the device pairs, in GB/s; 0.0 with fewer than two
+        /// devices.
+        bandwidth_gbps: f32,
+    },
 
     /// Mixed (some NVLink, some PCIe)
-    Mixed { links: Vec<InterconnectLink> },
+    Mixed {
+        /// One entry per device pair.
+        links: Vec<InterconnectLink>,
+    },
 }
 
+/// The link between one pair of devices.
 #[derive(Debug, Clone)]
 pub struct InterconnectLink {
+    /// Index of the first device in the topology's device list.
     pub from_device: usize,
+    /// Index of the second device; always greater than `from_device`.
     pub to_device: usize,
+    /// Kind of link, inferred from the transfer path Fuel reports.
     pub link_type: LinkType,
+    /// Estimated bandwidth in GB/s.
     pub bandwidth_gbps: f32,
 }
 
+/// Kind of link between two devices, as inferred from Fuel's transfer path.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LinkType {
+    /// Fuel reports a direct peer path. Not a hardware query for NVLink itself.
     NVLink,
+    /// No direct peer path.
     PCIe,
 }
 

@@ -21,8 +21,11 @@ use std::path::Path;
 // constant that renders to the wrong shape still renders, so nothing falls
 // through to another tier and nothing is logged. Edit a constant, and that
 // test must be updated for the right reason.
+/// Fallback template for the Zephyr format.
 pub const ZEPHYR: &str = "{% for m in messages %}{{ '<|' + m.role + '|>\n' + m.content + eos_token + '\n' }}{% endfor %}{{ '<|assistant|>\n' }}";
+/// Fallback template for the ChatML format.
 pub const CHATML: &str = "{% for m in messages %}{{ '<|im_start|>' + m.role + '\n' + m.content + '<|im_end|>\n' }}{% endfor %}{{ '<|im_start|>assistant\n' }}";
+/// Fallback template for the Llama 2 `[INST]` format.
 pub const LLAMA2: &str = "{% for m in messages %}{% if m.role == 'user' %}[INST] {{ m.content }} [/INST]{% else %}{{ m.content }}{{ eos_token }}{% endif %}{% endfor %}";
 
 /// Every candidate the probe tries, named for its report.

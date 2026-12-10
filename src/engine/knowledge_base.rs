@@ -219,15 +219,20 @@ pub struct KnowledgeBaseStats {
 /// Errors that can occur in KB operations
 #[derive(Debug, Error)]
 pub enum KnowledgeBaseError {
+    /// No fact has this key.
     #[error("Fact with key {0} not found")]
     FactNotFound(FactKey),
 
+    /// The key is not in a usable format.
     #[error("Invalid key format: {0}")]
     InvalidKey(String),
 
+    /// A fact with this key already exists.
     #[error("Fact with key {0} already exists")]
     DuplicateKey(FactKey),
 
+    /// A summary could not be produced. Adding a fact to a full knowledge base is also reported
+    /// this way.
     #[error("Summary generation failed: {0}")]
     SummaryGenerationFailed(String),
 }

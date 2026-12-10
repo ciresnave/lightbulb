@@ -139,10 +139,15 @@ pub fn calculate_model_size(content: &Content) -> Result<usize> {
 /// Tensor metadata for inspection
 #[derive(Debug, Clone)]
 pub struct TensorMetadata {
+    /// Tensor name.
     pub name: String,
+    /// Storage type.
     pub dtype: GgmlDType,
+    /// Dimensions, as listed in the file.
     pub shape: Vec<u64>,
+    /// Number of elements.
     pub elem_count: usize,
+    /// Size of the data in bytes, computed from the type and element count.
     pub size_bytes: usize,
 }
 

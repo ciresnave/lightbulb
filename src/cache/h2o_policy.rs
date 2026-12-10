@@ -51,6 +51,7 @@ pub struct TokenMetadata {
 }
 
 impl TokenMetadata {
+    /// Metadata for a token at `position` that has received no attention yet.
     pub fn new(position: usize) -> Self {
         Self {
             cumulative_attention: 0.0,
@@ -83,6 +84,7 @@ pub struct H2OPolicy {
 }
 
 impl H2OPolicy {
+    /// A policy tracking no slots yet.
     pub fn new(config: H2OConfig) -> Self {
         Self {
             config,

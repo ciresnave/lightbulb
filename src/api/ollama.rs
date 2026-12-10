@@ -35,10 +35,15 @@ pub fn routes() -> Router<AppState> {
 /// here, and `keep_alive` is not yet mapped to the model lease.
 #[derive(Debug, Deserialize)]
 pub struct EmbedRequest {
+    /// Name of the embedding model.
     pub model: String,
+    /// A string or a list of strings to embed.
     pub input: serde_json::Value,
+    /// Ollama's truncation switch. This server does not truncate: over-length input is refused
+    /// either way.
     #[serde(default)]
     pub truncate: Option<bool>,
+    /// Requested embedding length.
     #[serde(default)]
     pub dimensions: Option<usize>,
     #[serde(default)]
@@ -46,18 +51,23 @@ pub struct EmbedRequest {
         dead_code,
         reason = "accepted so Ollama clients that send it are not refused; it does not change an embedding here"
     )]
+    /// Accepted and ignored.
     pub options: Option<serde_json::Value>,
     #[serde(default)]
     #[allow(
         dead_code,
         reason = "accepted so Ollama clients that send it are not refused; it does not change an embedding here"
     )]
+    /// Accepted and ignored.
     pub keep_alive: Option<serde_json::Value>,
 }
 
+/// `POST /api/embed` response.
 #[derive(Debug, Serialize)]
 pub struct EmbedResponse {
+    /// Name of the model that produced the embeddings.
     pub model: String,
+    /// One vector per input, in input order.
     pub embeddings: Vec<Vec<f32>>,
     /// Nanoseconds for the whole call.
     pub total_duration: u64,

@@ -23,6 +23,7 @@
 //! removed 2026-10-22 -- see the note at the bottom of this file. Only the
 //! plain config/stats types below survive.
 
+/// Settings for prefix caching.
 #[derive(Debug, Clone)]
 pub struct PrefixCacheConfig {
     /// Maximum cache size in megabytes
@@ -45,12 +46,18 @@ impl Default for PrefixCacheConfig {
         }
     }
 }
+/// Counters describing prefix-cache activity.
 #[derive(Debug, Default, Clone)]
 pub struct PrefixCacheStats {
+    /// Lookups that matched an indexed prefix.
     pub hits: usize,
+    /// Lookups that matched nothing.
     pub misses: usize,
+    /// Blocks indexed.
     pub insertions: usize,
+    /// Index removals: a finished session's entries dropped, or a retained prefix evicted.
     pub evictions: usize,
+    /// Prompt tokens whose prefill was skipped. The serving driver does not set this.
     pub total_saved_tokens: usize,
     /// Entries currently held, and their total size in bytes. Was populated
     /// by the now-deleted `PrefixKvCache::stats` from `entry_count()`/
@@ -61,10 +68,12 @@ pub struct PrefixCacheStats {
     /// retained prefixes pin: block count times the model's bytes per block; 0 when retention
     /// is off); see `docs/PREFIX-CACHE-DESIGN.md`.
     pub entries: usize,
+    /// Upper bound on the bytes pinned by retained prefixes (see `entries`).
     pub size_bytes: usize,
 }
 
 impl PrefixCacheStats {
+    /// Hits divided by all lookups, or 0.0 before the first lookup.
     pub fn hit_rate(&self) -> f64 {
         let total = self.hits + self.misses;
         if total == 0 {
@@ -74,6 +83,7 @@ impl PrefixCacheStats {
         }
     }
 
+    /// `total_saved_tokens` per hit, or 0.0 when there are no hits.
     pub fn avg_saved_tokens(&self) -> f64 {
         if self.hits == 0 {
             0.0

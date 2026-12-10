@@ -63,6 +63,7 @@ impl std::fmt::Debug for VotingAggregator {
 }
 
 impl VotingAggregator {
+    /// An aggregator with no policies yet.
     pub fn new() -> Self {
         Self {
             policies: Vec::new(),
@@ -200,6 +201,7 @@ pub struct RecencyPolicy {
 }
 
 impl RecencyPolicy {
+    /// A policy that protects the `num_recent_to_keep` most recent positions.
     pub fn new(num_recent_to_keep: usize) -> Self {
         Self { num_recent_to_keep }
     }

@@ -259,7 +259,12 @@ pub enum TerminationPolicy {
     ConfidenceThreshold(f32),
 
     /// Terminate when improvement plateaus
-    ConvergenceDetection { window: usize, threshold: f32 },
+    ConvergenceDetection {
+        /// Number of most recent scores examined.
+        window: usize,
+        /// Stop once the variance of those scores is below this.
+        threshold: f32,
+    },
 
     /// Terminate on special token (e.g., `[DONE]`)
     SpecialToken(u32),

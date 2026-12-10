@@ -31,10 +31,16 @@ pub enum CompressionStrategy {
 /// Configuration for compression
 #[derive(Debug, Clone)]
 pub struct CompressionConfig {
+    /// Which compression method to apply.
     pub strategy: CompressionStrategy,
-    pub target_ratio: f32, // 0.0 to 1.0, target compression ratio
+    /// Fraction of the original token count to aim for, from 0.0 to 1.0.
+    pub target_ratio: f32,
+    /// Favor sentences with capitalized words when scoring, and report those words in the
+    /// result. [`CompressionStrategy::EntityPreserving`] does both whatever this says.
     pub preserve_entities: bool,
-    pub preserve_code: bool, // Keep code blocks intact
+    /// Give sentences that look like code a higher score during extractive selection. It does
+    /// not guarantee that a code block survives intact.
+    pub preserve_code: bool,
 }
 
 impl Default for CompressionConfig {
@@ -51,14 +57,21 @@ impl Default for CompressionConfig {
 /// Result of compression
 #[derive(Debug, Clone)]
 pub struct CompressionResult {
+    /// The compressed text.
     pub compressed: String,
+    /// Whitespace-separated words in the input.
     pub original_tokens: usize,
+    /// Whitespace-separated words in the output.
     pub compressed_tokens: usize,
+    /// Output words divided by input words.
     pub ratio: f32,
+    /// Capitalized words the compressor identified; which text they come from depends on the
+    /// strategy, and the list can be empty.
     pub preserved_entities: Vec<String>,
 }
 
 impl CompressionResult {
+    /// `compressed_tokens / original_tokens`, or 1.0 when the input had no tokens.
     pub fn compression_ratio(&self) -> f32 {
         if self.original_tokens == 0 {
             return 1.0;
@@ -73,6 +86,7 @@ pub struct ContextCompressor {
 }
 
 impl ContextCompressor {
+    /// Creates a compressor with the given configuration.
     pub fn new(config: CompressionConfig) -> Self {
         Self { config }
     }

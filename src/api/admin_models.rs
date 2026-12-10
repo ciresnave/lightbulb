@@ -13,6 +13,7 @@ use axum::{
     routing::post,
 };
 
+/// The model-unload route.
 pub fn routes() -> Router<AppState> {
     Router::new().route(
         "/v1/lightbulb/admin/models/{name}/unload",

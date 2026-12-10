@@ -5727,7 +5727,7 @@ Measured 2026-11-12 at main f01b123 with coderipper 0.43.54 (`coderipper check <
 | G8 | MOD-002 (Info): `api::embedding_models` <-> `api::openai::nomic_embedder`. Closed by moving `EmbeddingDevice` to `api::embedding_device`; public paths are unchanged. | **done** |
 | G9 | MOD-002 (Info): `model_fuel` `memory_shape` / `preflight` / `scheduled_llama_engine`. Closed by moving `KV_BLOCK_SIZE` to `preflight`. | **done** |
 | G4 | MOD-005 (Info) outliers, all four cleared at this commit (`coderipper check MOD-005`, 0.48.1: 4 findings before, 1 of 1 rule passed after). `api/openai/chat.rs` 1279 -> under 1035 code lines: tool-call handling to `chat/tools.rs`, the SSE stream builder to `chat/sse.rs`; `engine/mod.rs` re-exports to `exports_context.rs` + `exports_runtime.rs`; `impl ApiServer` to `api/server.rs`; the `serve_*` loaders to `scheduled_llama_engine/serve_loaders.rs`. No behaviour change. | done |
-| G5 | MOD-001 (Info): 163 of 1138 public items lack documentation (14%), the first at `src/api/admin_models.rs:16`. | open (ratchet) |
+| G5 | MOD-001 (Info): 163 of 1138 public items lack documentation (14%), the first at `src/api/admin_models.rs:16`. | done: no library item lacks documentation with default features; `#![warn(missing_docs)]` and the clippy gate keep it so |
 | G6 | MOD-008 (Info): `ModelMemoryProfile::total_bytes_per_request` (`hardware/batch_sizing.rs:89`) and `device_pool::init` (`model_fuel/device_pool.rs:130`) are pass-through wrappers. MOD-006 (Info): `src/bin/lightbulb-probe.rs` changes in two unrelated commit groups. | open |
 
 ### H. Open items from the docs-drift audit (analysant gate-B rows 31-37, answered open 2026-11-25; `git grep` over `src` and the tree at fe73429)

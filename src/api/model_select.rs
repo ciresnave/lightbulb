@@ -27,7 +27,9 @@ pub type Rejection = Box<Response>;
 
 /// The state to serve one request with, and the lease that pins its model.
 pub struct Scoped {
+    /// Server state to handle the request with.
     pub state: AppState,
+    /// Keeps the model resident while held; `None` when there is no model manager.
     pub lease: Option<Lease>,
 }
 

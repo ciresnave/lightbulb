@@ -33,7 +33,9 @@ use super::{ContractOutput, OutputContractSpec};
 /// callback by value — see that module's docs for why it cannot pass a borrow.
 #[derive(Clone, Debug)]
 pub struct RawMessage {
+    /// Who sent the message.
     pub role: String,
+    /// The message text.
     pub content: String,
 }
 

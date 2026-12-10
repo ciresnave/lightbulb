@@ -6,5 +6,10 @@ conversation history, query-analysis errors and operators, and the slot pool (RO
 private helper now sits on `create_checkpoint`, and the quantization module header now says which two formats it
 converts.
 
+The remaining undocumented public items in the library are documented too, including decomposition, context
+compression, GPU interconnect topology, device selection, model loading and download, the `/api/embed` and `/v1/models`
+types, and prefix-cache statistics. The library now warns on a public item without documentation, and the clippy
+gate rejects the warning.
+
 `quantization::dequantize_tensor` no longer requires its input bytes to be aligned, and an element count too large for
 the data is always returned as an error. Both have tests; the alignment test failed before the change.

@@ -85,6 +85,8 @@ async fn find_embedder(
     })
 }
 
+/// Handles an OpenAI-style embeddings request: finds the model, validates the input and embeds it
+/// off the async runtime.
 pub async fn create_embeddings(
     State(state): State<AppState>,
     Json(req): Json<EmbeddingRequest>,

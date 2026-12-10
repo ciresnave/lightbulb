@@ -30,6 +30,7 @@ pub fn open_cuda(index: u32) -> Result<fuel_cuda_backend::CudaDevice, String> {
     Ok(device)
 }
 
+/// Always an error: this build has no CUDA support.
 #[cfg(not(feature = "fuel-cuda"))]
 pub fn open_cuda(index: u32) -> Result<(), String> {
     Err(format!(
@@ -101,6 +102,7 @@ pub fn pool(
     })
 }
 
+/// A loaded `nomic-embed-text` encoder with its tokenizer, bound to one device.
 pub struct NomicEmbedder {
     model: NomicBertModel,
     tokenizer: Tokenizer,
@@ -155,6 +157,7 @@ impl NomicEmbedder {
         })
     }
 
+    /// How this model pools, normalizes and limits its input.
     pub fn spec(&self) -> &EmbeddingSpec {
         &self.spec
     }

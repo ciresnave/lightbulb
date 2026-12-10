@@ -15,16 +15,24 @@ use std::sync::{Arc, Mutex};
 /// Everything a runner start needs besides the model itself.
 #[derive(Clone)]
 pub struct StartParams {
+    /// Largest batch the model runner serves at once.
     pub max_batch_size: usize,
+    /// Context length the runner is started with, in tokens.
     pub context_length: usize,
+    /// Most requests that may wait in the runner's queue.
     pub max_queue_depth: usize,
+    /// Engine switches: prefix sharing, prefix retention and the oversize-model override.
     pub options: EngineOptions,
+    /// Cache counters the runner writes to.
     pub cache_stats: SharedCacheStats,
+    /// Scheduler shared with the rest of the server.
     pub scheduler: SharedScheduler,
+    /// Where embedding models run.
     pub embedding_device: super::embedding_models::EmbeddingDevice,
 }
 
 impl StartParams {
+    /// Takes the parameters from the server's configuration and shared state.
     pub fn from_state(state: &super::AppState) -> Self {
         Self {
             max_batch_size: state.config.model_max_batch_size,
@@ -110,6 +118,7 @@ pub struct FuelLoader {
 }
 
 impl FuelLoader {
+    /// A loader for the models under `models_dir`.
     pub fn new(models_dir: impl Into<PathBuf>, params: StartParams) -> Self {
         Self {
             models_dir: models_dir.into(),
