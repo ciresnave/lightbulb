@@ -99,10 +99,14 @@ pub struct KvCacheSnapshot {
 /// Metadata for a single layer's KV cache
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LayerCacheMetadata {
+    /// Which layer this describes.
     pub layer_idx: usize,
+    /// Shape of the key tensor.
     pub k_shape: Vec<usize>,
+    /// Shape of the value tensor.
     pub v_shape: Vec<usize>,
-    pub dtype: String, // "f32", "f16", etc.
+    /// Element type name, such as `"f32"` or `"f16"`.
+    pub dtype: String,
 }
 
 /// Knowledge Base snapshot
@@ -121,8 +125,11 @@ pub struct KnowledgeBaseSnapshot {
 /// KB statistics snapshot
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct KnowledgeBaseStatsSnapshot {
+    /// Facts in the knowledge base.
     pub fact_count: usize,
+    /// Facts evicted.
     pub eviction_count: usize,
+    /// Retrievals made.
     pub retrieval_count: usize,
 }
 
@@ -160,12 +167,19 @@ pub struct CheckpointManager {
 /// Checkpoint metadata (lightweight)
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CheckpointMetadata {
+    /// The checkpoint's id.
     pub id: CheckpointId,
+    /// When the checkpoint was created, in milliseconds since the Unix epoch.
     pub timestamp: u64,
+    /// Size of the checkpoint file.
     pub size_bytes: u64,
+    /// Facts in the saved knowledge base.
     pub num_facts: usize,
+    /// Active problems saved.
     pub num_active_problems: usize,
+    /// Whether the checkpoint carries KV cache state.
     pub has_kv_cache: bool,
+    /// Whether the checkpoint carries pipeline state.
     pub has_pipeline_state: bool,
     /// Parent checkpoint ID (for branching)
     pub parent_id: Option<CheckpointId>,
@@ -444,7 +458,6 @@ impl CheckpointManager {
     }
 }
 
-/// Helper to create a checkpoint from current state
 /// The id for a checkpoint created at `timestamp_ms`, by process `pid`, with
 /// per-process sequence number `seq`.
 ///
@@ -472,6 +485,8 @@ fn checkpoint_id(timestamp_ms: u64, pid: u32, seq: u64) -> CheckpointId {
     format!("checkpoint_{timestamp_ms}_{pid}_{seq}")
 }
 
+/// Create a checkpoint from the current knowledge base, decompositions and problems.
+/// The KV cache and pipeline state are left empty. Nothing is written to disk.
 pub fn create_checkpoint(
     kb: &KnowledgeBase,
     decomposition_history: Vec<DecompositionHistory>,

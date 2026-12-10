@@ -95,6 +95,7 @@ pub struct ContextCache {
 }
 
 impl ContextCache {
+    /// An empty cache.
     pub fn new(config: CacheConfig) -> Self {
         Self {
             config,
@@ -182,8 +183,11 @@ impl ContextCache {
 /// Cache statistics.
 #[derive(Debug, Clone)]
 pub struct CacheStats {
+    /// Entries held, expired ones included.
     pub total_entries: usize,
+    /// Entries past their time-to-live that have not been removed yet.
     pub expired_entries: usize,
+    /// Hits summed over the entries held now.
     pub total_hits: usize,
 }
 
@@ -202,6 +206,7 @@ pub struct AsyncContextManager {
 }
 
 impl AsyncContextManager {
+    /// A manager with no providers and an empty cache.
     pub fn new(cache_config: CacheConfig) -> Self {
         Self {
             inner: ContextManager::new(),
@@ -210,11 +215,13 @@ impl AsyncContextManager {
         }
     }
 
+    /// Set the parallel-execution flag. It has no effect yet: providers always run one after another.
     pub fn with_parallel(mut self, enabled: bool) -> Self {
         self.parallel_execution = enabled;
         self
     }
 
+    /// Add a context provider.
     pub fn register_provider(&mut self, provider: Arc<dyn ContextProvider>) {
         self.inner.register_provider(provider);
     }
@@ -274,14 +281,18 @@ pub struct LazyEmbeddingModel {
 
 /// Trait for embedding models.
 pub trait EmbeddingModel: Send + Sync {
+    /// The embedding vector for `text`.
     fn embed(&self, text: &str) -> Result<Vec<f32>, String>;
+    /// Length of the vectors [`embed`](Self::embed) returns.
     fn dimension(&self) -> usize;
 }
 
 /// Configuration for embedding model.
 #[derive(Debug, Clone)]
 pub struct EmbeddingModelConfig {
+    /// The model's name.
     pub model_name: String,
+    /// Length of each embedding vector.
     pub dimension: usize,
 }
 
@@ -332,6 +343,7 @@ impl EmbeddingModel for PlaceholderEmbeddingModel {
 }
 
 impl LazyEmbeddingModel {
+    /// A model that is not loaded until the first [`embed`](Self::embed) call.
     pub fn new(config: EmbeddingModelConfig) -> Self {
         Self {
             model: Arc::new(Mutex::new(None)),
@@ -384,6 +396,7 @@ pub struct ConnectionPool<T: Clone> {
 }
 
 impl<T: Clone> ConnectionPool<T> {
+    /// An empty pool that keeps at most `max_size` idle connections.
     pub fn new(max_size: usize) -> Self {
         Self {
             connections: Arc::new(Mutex::new(Vec::new())),
@@ -428,7 +441,9 @@ impl<T: Clone> ConnectionPool<T> {
 /// Connection pool statistics.
 #[derive(Debug, Clone)]
 pub struct PoolStats {
+    /// Idle connections in the pool.
     pub available: usize,
+    /// The most idle connections the pool keeps.
     pub max_size: usize,
 }
 

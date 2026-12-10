@@ -80,35 +80,50 @@ pub struct CompletionRequest {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(untagged)]
 pub enum PromptInput {
+    /// One prompt.
     Single(String),
+    /// Several strings, joined with newlines into one prompt: the response has a single choice.
     Multiple(Vec<String>),
 }
 
 /// Completion response (OpenAI-compatible)
 #[derive(Debug, Clone, Serialize)]
 pub struct CompletionResponse {
+    /// The completion's identifier.
     pub id: String,
+    /// Always `"text_completion"`.
     pub object: String,
+    /// Creation time, in seconds since the Unix epoch.
     pub created: u64,
+    /// The model name.
     pub model: String,
+    /// The generated completions.
     pub choices: Vec<CompletionChoice>,
+    /// Token counts.
     pub usage: Option<Usage>,
 }
 
 /// Completion choice
 #[derive(Debug, Clone, Serialize)]
 pub struct CompletionChoice {
+    /// The generated text.
     pub text: String,
+    /// Position of this choice in `choices`.
     pub index: usize,
+    /// Token log-probabilities, present when the request asked for `logprobs`.
     pub logprobs: Option<serde_json::Value>,
+    /// Why generation stopped, such as `"stop"` or `"length"`.
     pub finish_reason: String,
 }
 
 /// Token usage statistics
 #[derive(Debug, Clone, Serialize)]
 pub struct Usage {
+    /// Tokens in the prompt.
     pub prompt_tokens: usize,
+    /// Tokens generated.
     pub completion_tokens: usize,
+    /// Prompt and generated tokens together.
     pub total_tokens: usize,
 }
 

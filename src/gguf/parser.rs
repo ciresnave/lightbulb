@@ -65,18 +65,31 @@ fn reserve_for<T>(declared: u64) -> Vec<T> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u32)]
 pub enum MetadataValueType {
+    /// Unsigned 8-bit integer.
     UInt8 = 0,
+    /// Signed 8-bit integer.
     Int8 = 1,
+    /// Unsigned 16-bit integer.
     UInt16 = 2,
+    /// Signed 16-bit integer.
     Int16 = 3,
+    /// Unsigned 32-bit integer.
     UInt32 = 4,
+    /// Signed 32-bit integer.
     Int32 = 5,
+    /// 32-bit float.
     Float32 = 6,
+    /// One byte, 0 or 1.
     Bool = 7,
+    /// A length followed by that many bytes of UTF-8.
     String = 8,
+    /// An element type, a length, then that many values of that type.
     Array = 9,
+    /// Unsigned 64-bit integer.
     UInt64 = 10,
+    /// Signed 64-bit integer.
     Int64 = 11,
+    /// 64-bit float.
     Float64 = 12,
 }
 
@@ -104,18 +117,31 @@ impl MetadataValueType {
 /// GGUF metadata value (simplified for our needs)
 #[derive(Debug, Clone)]
 pub enum MetadataValue {
+    /// An unsigned 8-bit integer.
     UInt8(u8),
+    /// A signed 8-bit integer.
     Int8(i8),
+    /// An unsigned 16-bit integer.
     UInt16(u16),
+    /// A signed 16-bit integer.
     Int16(i16),
+    /// An unsigned 32-bit integer.
     UInt32(u32),
+    /// A signed 32-bit integer.
     Int32(i32),
+    /// A 32-bit float.
     Float32(f32),
+    /// A boolean.
     Bool(bool),
+    /// A UTF-8 string.
     String(String),
+    /// An array. The parser reads every element with the type the array declares.
     Array(Vec<MetadataValue>),
+    /// An unsigned 64-bit integer.
     UInt64(u64),
+    /// A signed 64-bit integer.
     Int64(i64),
+    /// A 64-bit float.
     Float64(f64),
 }
 
@@ -124,19 +150,33 @@ pub enum MetadataValue {
 #[repr(u32)]
 #[allow(dead_code)]
 pub enum TensorType {
+    /// 32-bit floats.
     F32 = 0,
+    /// 16-bit floats.
     F16 = 1,
+    /// 4-bit blocks with a scale per block.
     Q4_0 = 2,
+    /// 4-bit blocks with a scale and a minimum per block.
     Q4_1 = 3,
+    /// 5-bit blocks with a scale per block.
     Q5_0 = 6,
+    /// 5-bit blocks with a scale and a minimum per block.
     Q5_1 = 7,
+    /// 8-bit blocks with a scale per block.
     Q8_0 = 8,
+    /// 8-bit blocks with extra per-block values beside the scale.
     Q8_1 = 9,
+    /// `Q2_K`, a 2-bit k-quant.
     Q2K = 10,
+    /// `Q3_K`, a 3-bit k-quant.
     Q3K = 11,
+    /// `Q4_K`, a 4-bit k-quant.
     Q4K = 12,
+    /// `Q5_K`, a 5-bit k-quant.
     Q5K = 13,
+    /// `Q6_K`, a 6-bit k-quant.
     Q6K = 14,
+    /// `Q8_K`, an 8-bit k-quant.
     Q8K = 15,
     // ... more quantization types (see spec for full list)
 }
@@ -144,21 +184,31 @@ pub enum TensorType {
 /// Parsed GGUF tensor information
 #[derive(Debug, Clone)]
 pub struct TensorInfo {
+    /// The tensor's name, such as `token_embd.weight`.
     pub name: String,
+    /// Dimension sizes in the order the file lists them.
     pub dimensions: Vec<u64>,
-    pub tensor_type: u32, // Raw type value (for now)
-    pub offset: u64,      // Offset relative to tensor_data section
+    /// The `ggml_type` number as read from the file; it need not be one [`TensorType`] names.
+    pub tensor_type: u32,
+    /// Where the tensor's bytes start, counted from [`GGUFHeader::tensor_data_offset`].
+    pub offset: u64,
 }
 
 /// Parsed GGUF header and metadata
 #[derive(Debug)]
 pub struct GGUFHeader {
+    /// The container version: 1, 2 or 3.
     pub version: u32,
+    /// How many tensors the file declares.
     pub tensor_count: u64,
+    /// Metadata values by key. A repeated key keeps its last value.
     pub metadata: HashMap<String, MetadataValue>,
+    /// The tensor directory, in file order.
     pub tensor_infos: Vec<TensorInfo>,
-    pub tensor_data_offset: u64, // Absolute offset to tensor data in file
-    pub alignment: u64,          // From general.alignment metadata
+    /// Where tensor data starts, counted from the start of the file.
+    pub tensor_data_offset: u64,
+    /// `general.alignment` when it is a `u32` value, otherwise 32.
+    pub alignment: u64,
 }
 
 /// Parse GGUF file from memory-mapped bytes
