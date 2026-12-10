@@ -12,22 +12,33 @@ use crate::engine::context_injection::{ContextInjection, InjectionPosition};
 /// Role in conversation
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Role {
+    /// Instructions that frame the conversation.
     System,
+    /// A message from the person.
     User,
+    /// A reply from the model.
     Assistant,
 }
 
 /// A single conversation turn
 #[derive(Debug, Clone)]
 pub struct ConversationTurn {
+    /// Identifier given by the caller of [`ConversationTurn::new`].
     pub id: u64,
+    /// Who produced the turn.
     pub role: Role,
+    /// The turn's text.
     pub content: String,
+    /// When the turn was created.
     pub timestamp: SystemTime,
+    /// Estimated size: the number of whitespace-separated words in `content`,
+    /// not a tokenizer count.
     pub tokens: usize,
 }
 
 impl ConversationTurn {
+    /// Creates a turn stamped with the current time, estimating `tokens` from
+    /// `content`.
     pub fn new(id: u64, role: Role, content: String) -> Self {
         let tokens = content.split_whitespace().count();
         Self {
@@ -43,9 +54,14 @@ impl ConversationTurn {
 /// Configuration for conversation history
 #[derive(Debug, Clone)]
 pub struct ConversationConfig {
+    /// Most turns kept; the oldest are dropped first.
     pub max_recent_turns: usize,
+    /// Most estimated tokens kept across all turns; the oldest turns are dropped
+    /// first.
     pub max_total_tokens: usize,
+    /// Not read by [`ConversationHistory`]: no summarization is triggered.
     pub summarization_threshold: usize,
+    /// Not read by [`ConversationHistory`]: search is always a keyword match.
     pub enable_semantic_search: bool,
 }
 
@@ -69,6 +85,7 @@ pub struct ConversationHistory {
 }
 
 impl ConversationHistory {
+    /// Creates an empty history. Turn identifiers start at 1.
     pub fn new(config: ConversationConfig) -> Self {
         Self {
             config,
@@ -78,7 +95,10 @@ impl ConversationHistory {
         }
     }
 
-    /// Add a turn to the conversation
+    /// Add a turn to the conversation and return its identifier.
+    ///
+    /// The limits in [`ConversationConfig`] are applied afterwards, so a turn
+    /// larger than `max_total_tokens` is not kept.
     pub fn add_turn(&mut self, role: Role, content: String) -> u64 {
         let turn = ConversationTurn::new(self.next_id, role, content);
         let id = turn.id;
@@ -98,7 +118,8 @@ impl ConversationHistory {
         self.turns.iter().rev().take(count).rev().collect()
     }
 
-    /// Search for relevant turns (simple keyword match for now)
+    /// Returns up to `max_results` turns whose text contains `query`, ignoring
+    /// case, oldest first.
     pub fn search_relevant(&self, query: &str, max_results: usize) -> Vec<&ConversationTurn> {
         let query_lower = query.to_lowercase();
         let mut results: Vec<_> = self

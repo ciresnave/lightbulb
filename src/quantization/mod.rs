@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! Quantization utilities for GGUF models and post-quantization optimizations
 //!
-//! This module provides tools for working with quantized weights in GGUF format,
-//! including dequantization, requantization, format conversion, and accuracy
-//! recovery techniques like Norm Tweaking.
+//! This module names the GGUF quantization formats and converts between `f32`
+//! values and two of them: [`dequantize_tensor`] and [`quantize_tensor`] handle
+//! Q4_0 and Q8_0, and return an error for every other format.
 //!
-//! # Supported Quantization Formats
+//! # Formats named by [`GgmlDType`]
 //!
 //! - **Q4_0**: 4-bit weights with single scale per block (32 values)
 //! - **Q4_1**: 4-bit weights with scale + minimum per block
@@ -51,19 +51,33 @@ use anyhow::Result;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[repr(u32)]
 pub enum GgmlDType {
+    /// 32-bit float, unquantized.
     F32 = 0,
+    /// 16-bit float, unquantized.
     F16 = 1,
+    /// 4-bit blocks of 32 values with one scale.
     Q4_0 = 2,
+    /// 4-bit blocks of 32 values with a scale and a minimum.
     Q4_1 = 3,
+    /// 5-bit blocks of 32 values with one scale.
     Q5_0 = 6,
+    /// 5-bit blocks of 32 values with a scale and a minimum.
     Q5_1 = 7,
+    /// 8-bit blocks of 32 values with one scale.
     Q8_0 = 8,
+    /// 8-bit blocks of 32 values with a scale and a minimum.
     Q8_1 = 9,
+    /// 2-bit K-quant, blocks of 256 values.
     Q2K = 10,
+    /// 3-bit K-quant, blocks of 256 values.
     Q3K = 11,
+    /// 4-bit K-quant, blocks of 256 values.
     Q4K = 12,
+    /// 5-bit K-quant, blocks of 256 values.
     Q5K = 13,
+    /// 6-bit K-quant, blocks of 256 values.
     Q6K = 14,
+    /// 8-bit K-quant, blocks of 256 values.
     Q8K = 15,
 }
 
@@ -155,8 +169,8 @@ pub fn dequantize_tensor(data: &[u8], dtype: GgmlDType, elem_count: usize) -> Re
         GgmlDType::Q4_0 => {
             // Q4_0 has 32 elements per block
             let block_size = <Q4_0 as DataBlock>::COUNT;
-            let num_blocks = (elem_count + block_size - 1) / block_size;
-            let expected_bytes = num_blocks * std::mem::size_of::<Q4_0>();
+            let num_blocks = elem_count.div_ceil(block_size);
+            let expected_bytes = num_blocks.saturating_mul(std::mem::size_of::<Q4_0>());
 
             if data.len() < expected_bytes {
                 anyhow::bail!(
@@ -169,12 +183,13 @@ pub fn dequantize_tensor(data: &[u8], dtype: GgmlDType, elem_count: usize) -> Re
             let mut result = Vec::with_capacity(elem_count);
             let blocks_ptr = data.as_ptr() as *const Q4_0;
 
-            unsafe {
-                for i in 0..num_blocks {
-                    let block = &*blocks_ptr.add(i);
-                    let deq = block.dequantize();
-                    result.extend_from_slice(&deq[..block_size.min(elem_count - result.len())]);
-                }
+            for i in 0..num_blocks {
+                // SAFETY: `data` holds at least `num_blocks` whole blocks (checked
+                // above), every bit pattern is a valid block, and `read_unaligned`
+                // does not require `data` to be aligned.
+                let block = unsafe { std::ptr::read_unaligned(blocks_ptr.add(i)) };
+                let deq = block.dequantize();
+                result.extend_from_slice(&deq[..block_size.min(elem_count - result.len())]);
             }
 
             result.truncate(elem_count);
@@ -185,8 +200,8 @@ pub fn dequantize_tensor(data: &[u8], dtype: GgmlDType, elem_count: usize) -> Re
         ),
         GgmlDType::Q8_0 => {
             let block_size = <Q8_0 as DataBlock>::COUNT;
-            let num_blocks = (elem_count + block_size - 1) / block_size;
-            let expected_bytes = num_blocks * std::mem::size_of::<Q8_0>();
+            let num_blocks = elem_count.div_ceil(block_size);
+            let expected_bytes = num_blocks.saturating_mul(std::mem::size_of::<Q8_0>());
 
             if data.len() < expected_bytes {
                 anyhow::bail!(
@@ -199,12 +214,13 @@ pub fn dequantize_tensor(data: &[u8], dtype: GgmlDType, elem_count: usize) -> Re
             let mut result = Vec::with_capacity(elem_count);
             let blocks_ptr = data.as_ptr() as *const Q8_0;
 
-            unsafe {
-                for i in 0..num_blocks {
-                    let block = &*blocks_ptr.add(i);
-                    let deq = block.dequantize();
-                    result.extend_from_slice(&deq[..block_size.min(elem_count - result.len())]);
-                }
+            for i in 0..num_blocks {
+                // SAFETY: `data` holds at least `num_blocks` whole blocks (checked
+                // above), every bit pattern is a valid block, and `read_unaligned`
+                // does not require `data` to be aligned.
+                let block = unsafe { std::ptr::read_unaligned(blocks_ptr.add(i)) };
+                let deq = block.dequantize();
+                result.extend_from_slice(&deq[..block_size.min(elem_count - result.len())]);
             }
 
             result.truncate(elem_count);
@@ -307,6 +323,37 @@ mod tests {
         for (orig, deq) in data.iter().zip(dequantized.iter()) {
             let error = (orig - deq).abs();
             assert!(error < 0.01, "Error too large: {} vs {}", orig, deq);
+        }
+    }
+
+    /// The input is plain bytes, so it may start at any address.
+    #[test]
+    fn dequantize_accepts_input_at_any_address() {
+        let data: Vec<f32> = (0..64).map(|i| (i as f32) / 64.0).collect();
+        for dtype in [GgmlDType::Q4_0, GgmlDType::Q8_0] {
+            let quantized = quantize_tensor(&data, dtype).unwrap();
+            let expected = dequantize_tensor(&quantized, dtype, 64).unwrap();
+
+            let mut buf = vec![0u8; quantized.len() + 2];
+            for start in [0, 1] {
+                buf[start..start + quantized.len()].copy_from_slice(&quantized);
+                let got = dequantize_tensor(&buf[start..start + quantized.len()], dtype, 64);
+                assert_eq!(got.unwrap(), expected, "{dtype:?} at offset {start}");
+            }
+        }
+    }
+
+    /// An element count far past the data is an error, including one whose byte
+    /// size does not fit in `usize`.
+    #[test]
+    fn dequantize_of_a_huge_element_count_is_an_error() {
+        for dtype in [GgmlDType::Q4_0, GgmlDType::Q8_0] {
+            for elem_count in [usize::MAX, usize::MAX - 31] {
+                assert!(
+                    dequantize_tensor(&[0u8; 64], dtype, elem_count).is_err(),
+                    "{dtype:?} {elem_count}"
+                );
+            }
         }
     }
 

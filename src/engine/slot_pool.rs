@@ -136,18 +136,25 @@ pub struct CompletedToken {
 /// Errors that can occur during slot pool operations
 #[derive(Debug, Error)]
 pub enum SlotPoolError {
+    /// Every slot is in use; holds the slot count. The pool does not currently
+    /// return this.
     #[error("No free slots available (all {0} slots in use)")]
     NoFreeSlots(usize),
 
+    /// The operation needs an active slot and this one is not.
     #[error("Slot {0} is not in active state")]
     SlotNotActive(SlotId),
 
+    /// No active slot holds the request. The pool does not currently return
+    /// this.
     #[error("Request {0} not found in active slots")]
     RequestNotFound(RequestId),
 
+    /// The slot ID is out of range; holds the ID and the slot count.
     #[error("Invalid slot ID {0} (max slots: {1})")]
     InvalidSlotId(SlotId, usize),
 
+    /// A resize was attempted while a slot was active.
     #[error("Cannot resize slot pool while active requests are in flight")]
     CannotResizeWithActiveSlots,
 }
@@ -526,12 +533,19 @@ impl SlotPool {
 /// Statistics about slot pool utilization
 #[derive(Debug, Default, Clone)]
 pub struct SlotPoolStats {
+    /// Number of slots in the pool.
     pub total_slots: usize,
+    /// Slots available for a new request.
     pub free_slots: usize,
+    /// Slots processing a request, prefilling or decoding.
     pub active_slots: usize,
+    /// Active slots still processing their prompt.
     pub prefilling_slots: usize,
+    /// Active slots generating tokens.
     pub decoding_slots: usize,
+    /// Slots whose request is done and which have not been freed.
     pub finished_slots: usize,
+    /// Requests waiting for a slot.
     pub pending_requests: usize,
 }
 
