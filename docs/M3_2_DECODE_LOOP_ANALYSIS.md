@@ -1,5 +1,7 @@
 # M3.2: Decode-Loop Overhead Analysis
 
+> **Retired 2026-12-10 (ROADMAP H6).** Analyses `src/model/`, which was removed. The unticked boxes are not open work.
+
 ## Current Decode Loop Architecture
 
 The decode loop is implemented in `BatchedTransformer::forward()` (src/model/custom_transformer.rs:417-550).

@@ -1,5 +1,7 @@
 # Candle CUDA VMM Implementation Specification
 
+> **Retired 2026-12-10 (ROADMAP H1-H4).** A plan for a Candle crate; Lightbulb no longer uses Candle. Nothing here is scheduled, and the unticked boxes are not open work.
+
 **Purpose**: Detailed specification for building `candle-cuda-vmm`, a Rust crate providing CUDA Virtual Memory Management bindings for elastic KV cache allocation in Lightbulb.
 
 **Target Audience**: LLM assistant or developer tasked with implementing CUDA VMM bindings
