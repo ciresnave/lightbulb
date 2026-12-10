@@ -20,7 +20,7 @@ You need:
 - a Rust toolchain with edition 2024 support, `git`, `curl` and a C/C++ compiler (the build compiles C and C++ code);
 - on Windows, the MSVC C++ build tools (Visual Studio Build Tools, "Desktop development with C++"). The commands are bash syntax, so run them in Git Bash;
 - about 2.2 GB of disk for the model, plus about 2 GB of build output and the downloaded crates;
-- about 16 GB of free memory for this model. The server's preflight reports 4.80 GB (weights and KV cache), but the process measured 6.9 GiB resident once loaded and a **peak of 15.3 GiB** (peak working set; peak commit the same) during the first chat request.
+- about 16 GB of free memory for this model. The server's preflight counts about 6.9 GB (weights as f32, and the KV cache), which matches the 6.9 GiB the process measured resident once loaded; answering a chat request then took it to a **peak of 15.3 GiB** (peak working set; peak commit the same).
 - on an 8 GB machine, do not expect this quickstart to work: the peak is about twice the physical memory, so expect heavy paging or an out-of-memory failure. It has not been tried on one.
 
 CMake and NASM are not required: on Windows with the MSVC tools the release build succeeded with neither available. Elsewhere this has not been checked. The timings and sizes here come from one Windows machine with an existing Rust setup.

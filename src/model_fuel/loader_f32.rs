@@ -26,8 +26,11 @@
 //!
 //! f32 projections are **2× the weight memory** of bf16. For TinyLlama-1.1B that
 //! is roughly 4.4 GB against 2.2 GB. That is the price of an oracle that isn't
-//! subject to arm-dependent numerics, and it is why this is the *oracle's*
-//! loader and not the serving default.
+//! subject to arm-dependent numerics.
+//!
+//! The server also uses this loader for every SafeTensors directory
+//! (`serve_f32`), so serving pays that cost too, and the memory preflight
+//! counts these weights as f32.
 
 use anyhow::{Context, Result};
 use std::path::Path;
