@@ -135,7 +135,7 @@ mod prefill_vs_decode {
     const PROMPT: &str = "tok5 tok9 tok13 tok21 tok34 tok55 tok89 tok8 tok3 tok2 tok44 tok61";
     const GENERATED: usize = 10;
 
-    fn app(model: &std::path::Path) -> axum::Router {
+    pub(super) fn app(model: &std::path::Path) -> axum::Router {
         let scheduler = std::sync::Arc::new(std::sync::Mutex::new(MemoryAwareScheduler::new(
             MemoryAwareConfig::default(),
         )));
@@ -241,6 +241,76 @@ mod prefill_vs_decode {
             assert_eq!(n, prompt_len + k as u64, "precondition: k tokens appended");
             assert_eq!(next, decoded[k..=k], "after {k} generated tokens");
         }
+    }
+}
+
+mod response_format {
+    //! `response_format` over HTTP, both outcomes (ROADMAP C1): the CI-run twin of
+    //! `response_format_live.rs`, which needs a trained model.
+    //!
+    //! The constant-output checkpoint with its one token renamed to `{}` answers every request with
+    //! an empty JSON object, so the request's format alone decides between a 200 and a 502. These say
+    //! nothing about whether a trained model follows the format instruction.
+
+    use super::support;
+    use axum::body::Body;
+    use axum::http::{Request, StatusCode};
+    use tower::ServiceExt;
+
+    async fn chat(response_format: serde_json::Value) -> (StatusCode, String) {
+        let model = tempfile::tempdir().expect("tempdir");
+        support::write_constant_output_checkpoint(
+            model.path(),
+            &support::SyntheticArchitecture::default(),
+            7,
+        )
+        .expect("writing the constant-output checkpoint");
+        let path = model.path().join("tokenizer.json");
+        let tokenizer = std::fs::read_to_string(&path).expect("reading the tokenizer");
+        assert_eq!(tokenizer.matches("\"tok7\"").count(), 1, "{tokenizer}");
+        std::fs::write(&path, tokenizer.replace("\"tok7\"", "\"{}\"")).expect("renaming tok7");
+
+        let body = serde_json::json!({
+            "model": "lightbulb-default",
+            "messages": [{"role": "user", "content": "tok5 tok6"}],
+            "max_tokens": 1,
+            "temperature": 0.0,
+            "response_format": response_format,
+        });
+        let resp = super::prefill_vs_decode::app(model.path())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/v1/chat/completions")
+                    .header("content-type", "application/json")
+                    .body(Body::from(serde_json::to_vec(&body).unwrap()))
+                    .unwrap(),
+            )
+            .await
+            .expect("router returned no response");
+        let status = resp.status();
+        let bytes = axum::body::to_bytes(resp.into_body(), 1 << 20)
+            .await
+            .unwrap();
+        (status, String::from_utf8_lossy(&bytes).into_owned())
+    }
+
+    #[tokio::test]
+    async fn a_reply_in_the_format_is_returned() {
+        let (status, body) = chat(serde_json::json!({"type": "json_object"})).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let v: serde_json::Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(v["choices"][0]["message"]["content"], "{}", "{body}");
+    }
+
+    #[tokio::test]
+    async fn a_reply_that_breaks_the_schema_is_a_502_after_every_attempt() {
+        let (status, body) = chat(serde_json::json!({"type": "json_schema",
+            "json_schema": {"name": "capital",
+                "schema": {"type": "object", "required": ["city"]}}}))
+        .await;
+        assert_eq!(status, StatusCode::BAD_GATEWAY, "{body}");
+        assert!(body.contains("3 of 3 attempts"), "{body}");
     }
 }
 
