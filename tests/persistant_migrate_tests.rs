@@ -8,7 +8,16 @@
 #[cfg(test)]
 mod persistant_migrate_tests {
     use lightbulb::api::persistant_migrate::migrations;
-    use persistant_sqlx::PgBackend;
+    use persistant_relational::{ConnectionSecret, RelError};
+    use persistant_sqlx::{ConnectOptions, PgBackend, TlsPolicy};
+
+    /// The CI Postgres has no TLS and persistant-sqlx 0.28 defaults to
+    /// `TlsPolicy::Require`, so the tests ask for a plain connection.
+    async fn connect_plain(db_url: &str) -> Result<PgBackend, RelError> {
+        let secret = ConnectionSecret::literal(db_url);
+        let options = ConnectOptions::default().with_tls(TlsPolicy::Disable);
+        PgBackend::connect_with(&secret, &options).await
+    }
 
     // Same override pattern as tests/api_integration_tests.rs's `test_db_url` --
     // these tests write to whatever database they are handed, so pointing
@@ -71,7 +80,7 @@ mod persistant_migrate_tests {
         let db_url = test_db_url();
         migrate_with_refinery(&db_url).await;
 
-        let backend = PgBackend::connect(&db_url)
+        let backend = connect_plain(&db_url)
             .await
             .expect("PgBackend should connect to the same database");
 
@@ -158,7 +167,7 @@ mod persistant_migrate_tests {
     async fn schema_after_persistant_migrate_matches_the_original_migrations() {
         let db_url = test_db_url();
         migrate_with_refinery(&db_url).await;
-        let backend = PgBackend::connect(&db_url)
+        let backend = connect_plain(&db_url)
             .await
             .expect("PgBackend should connect");
         backend
@@ -212,7 +221,7 @@ mod persistant_migrate_tests {
     async fn persistant_migrate_is_a_no_op_on_its_own_second_run() {
         let db_url = test_db_url();
         migrate_with_refinery(&db_url).await;
-        let backend = PgBackend::connect(&db_url)
+        let backend = connect_plain(&db_url)
             .await
             .expect("PgBackend should connect");
         backend
