@@ -249,9 +249,11 @@ impl ApiServer {
             let serving = Arc::new(crate::acme_renew::SwappableCert::new(
                 crate::acme_renew::certified_key(&cert_pem, &key_pem)?,
             ));
-            let mut tls_config = ServerConfig::builder()
-                .with_no_client_auth()
-                .with_cert_resolver(serving.clone());
+            let mut tls_config =
+                ServerConfig::builder_with_provider(Arc::new(crate::acme_issue::crypto_provider()))
+                    .with_safe_default_protocol_versions()?
+                    .with_no_client_auth()
+                    .with_cert_resolver(serving.clone());
 
             tls_config.alpn_protocols = vec![b"h2".to_vec(), b"http/1.1".to_vec()];
             let tls_acceptor = TlsAcceptor::from(Arc::new(tls_config));

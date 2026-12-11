@@ -93,6 +93,8 @@ async fn finish_order(mut order: Order, name: &str) -> anyhow::Result<()> {
 async fn main() -> anyhow::Result<()> {
     // Both rustls crypto backends can be in the dependency graph once instant-acme's HTTP client is enabled, so the process
     // provider is installed explicitly at startup (ring, the backend Lightbulb's own TLS uses).
+    #[allow(deprecated)]
+    // ring has no post-quantum key exchange; this build keeps `aws-lc-rs` out on purpose
     let _ = rustls::crypto::ring::default_provider().install_default();
     let Ok(directory) = std::env::var("LIGHTBULB_PEBBLE_URL") else {
         println!("SKIPPED: LIGHTBULB_PEBBLE_URL is not set, nothing was issued");

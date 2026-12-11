@@ -121,9 +121,13 @@ mod tests {
         for pem in trusted {
             roots.add(der(pem)).unwrap();
         }
-        let client = rustls::ClientConfig::builder()
-            .with_root_certificates(roots)
-            .with_no_client_auth();
+        let client = rustls::ClientConfig::builder_with_provider(Arc::new(
+            crate::acme_issue::crypto_provider(),
+        ))
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_root_certificates(roots)
+        .with_no_client_auth();
         let (near, far) = tokio::io::duplex(16 * 1024);
         let server = tokio::spawn(tokio_rustls::TlsAcceptor::from(config).accept(far));
         let stream = tokio_rustls::TlsConnector::from(Arc::new(client))
@@ -142,9 +146,13 @@ mod tests {
             certified_key(&old_cert, &old_key).unwrap(),
         ));
         let config = Arc::new(
-            rustls::ServerConfig::builder()
-                .with_no_client_auth()
-                .with_cert_resolver(serving.clone()),
+            rustls::ServerConfig::builder_with_provider(Arc::new(
+                crate::acme_issue::crypto_provider(),
+            ))
+            .with_safe_default_protocol_versions()
+            .unwrap()
+            .with_no_client_auth()
+            .with_cert_resolver(serving.clone()),
         );
         let trusted: [&[u8]; 2] = [&old_cert, &new_cert];
         assert_eq!(shown(config.clone(), &trusted).await, der(&old_cert));
