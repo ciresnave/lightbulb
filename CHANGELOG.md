@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.38.0 — **BREAKING**: Fuel 0.89.6 and mlmf 0.12.3
+
+Fuel 0.87.0 -> 0.89.6 (every `fuel-*` crate this project names) and mlmf 0.11.49 -> 0.12.3. Public items that take or
+return Fuel types are now on 0.89.6, which is why this is breaking. No source change was needed.
+
+Verified with the CI test command on Windows, CPU. No GPU run and no real-checkpoint run.
+
 ## 0.37.2 — docs: an OpenAPI description of the HTTP API
 
 `docs/openapi.json` (OpenAPI 3.1, hand-maintained) describes the routes the server serves: the OpenAI-compatible
