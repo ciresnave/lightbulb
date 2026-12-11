@@ -38,10 +38,10 @@ pub mod fuel_loader;
 pub mod lightbulb;
 pub mod manager;
 pub mod model_select;
-#[cfg(test)]
-mod openapi_tests;
 pub mod ollama;
 pub mod openai;
+#[cfg(test)]
+mod openapi_tests;
 pub mod persistant_migrate;
 pub mod registry;
 pub mod security_event;
