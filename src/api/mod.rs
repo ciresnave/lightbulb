@@ -1526,7 +1526,7 @@ mod tests {
         let (proxy_addr, abort_tx, proxy_task) = start_severable_proxy(&db_url).await;
         let proxied_url = proxied_db_url(&db_url, proxy_addr);
 
-        let backend = persistant_sqlx::PgBackend::connect(&proxied_url)
+        let backend = try_connect_once(&proxied_url, std::time::Duration::from_secs(5))
             .await
             .expect("should connect to the real test database through the proxy");
         assert!(
