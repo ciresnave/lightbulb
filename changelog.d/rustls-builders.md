@@ -1,3 +1,0 @@
-kind: rustls builders move to `builder_with_provider`
----
-rustls 0.23.49 deprecates `ClientConfig::builder`, `ServerConfig::builder` and `ring::default_provider`. The HTTPS listener and the ACME code now build their configs with `builder_with_provider` and the ring provider from one helper, `acme_issue::crypto_provider`, the only place the deprecated ring constructor is named (allowed there once: ring has no post-quantum key exchange, and `aws-lc-rs` stays out of the build on purpose). The provider is unchanged, so TLS behaviour is too. The clippy `deprecated` ceiling goes from 10 to 0; the other ceilings tighten to today's counts. Verified with the ACME renewal and issuance tests and the full test suite.
