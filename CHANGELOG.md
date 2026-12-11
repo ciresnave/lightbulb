@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.39.2 — rustls builders move to `builder_with_provider`
+
+rustls 0.23.49 deprecates `ClientConfig::builder`, `ServerConfig::builder` and `ring::default_provider`. The HTTPS listener and the ACME code now build their configs with `builder_with_provider` and the ring provider from one helper, `acme_issue::crypto_provider`, the only place the deprecated ring constructor is named (allowed there once: ring has no post-quantum key exchange, and `aws-lc-rs` stays out of the build on purpose). The provider is unchanged, so TLS behaviour is too. The clippy `deprecated` ceiling goes from 10 to 0; the other ceilings tighten to today's counts. Verified with the ACME renewal and issuance tests and the full test suite.
+
 ## 0.39.1 — Cargo.lock refreshed to the latest compatible releases
 
 `cargo update` on the lockfile: transitive crates move to their newest releases within their declared ranges. Nothing in `Cargo.toml` changes, so the public API and the minimum Rust version are untouched. Fourteen crates stay one release behind so the PR stays under the diff limit: `windows-registry` 0.6.1, `zune-core` 0.5.1, `ahash` 0.8.12, `email_address` 0.2.9, `simd_cesu8` 1.2.0, `ipnet` 2.12.0, `anstyle-parse` 1.0.0, `crossbeam-utils` 0.8.22, `const-oid` 0.10.2, `unicode-width` 0.2.2, `rustc-hash` 2.1.3, `tracing-core` 0.1.36, `quinn-udp` 0.5.15 and `flate2` 1.1.9. rustls 0.23.49 deprecates `ClientConfig::builder`, `ServerConfig::builder` and `rustls::crypto::ring::default_provider`, so the clippy `deprecated` ceiling goes from 4 to 10; moving those call sites to `builder_with_provider` is a separate change. `docs/THIRD_PARTY_LICENSES.tsv` is regenerated. Verified with the full pre-PR gate list.

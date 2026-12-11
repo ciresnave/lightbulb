@@ -5,37 +5,34 @@
 # docstring in clippy_gate.py for what this gate does and does not catch.
 #
 # count	lint
-82	clippy::collapsible_if
-20	dead_code
-18	clippy::manual_div_ceil
-18	unused_imports
-17	unused_variables
-15	clippy::useless_vec
+71	clippy::collapsible_if
+17	dead_code
+14	unused_imports
+14	unused_variables
+13	clippy::useless_vec
 10	clippy::doc_overindented_list_items
 10	clippy::unwrap_or_default
 9	unexpected_cfgs
 6	clippy::derivable_impls
 6	clippy::field_reassign_with_default
 6	clippy::manual_is_multiple_of
-6	clippy::needless_return
 6	clippy::type_complexity
 6	clippy::unnecessary_map_or
 6	clippy::unnecessary_sort_by
 5	clippy::assertions_on_constants
 4	clippy::manual_checked_ops
+4	clippy::manual_div_ceil
 4	clippy::manual_strip
 4	clippy::single_range_in_vec_init
-10	deprecated
-4	unused_mut
 3	clippy::manual_range_contains
+3	unused_mut
 2	clippy::chunks_exact_to_as_chunks
 2	clippy::empty_line_after_doc_comments
 2	clippy::io_other_error
 2	clippy::len_zero
 2	clippy::let_and_return
 2	clippy::manual_pattern_char_comparison
+2	clippy::needless_return
 2	clippy::new_without_default
 2	clippy::too_many_arguments
-2	clippy::useless_conversion
-1	clippy::collapsible_match
 1	clippy::needless_update

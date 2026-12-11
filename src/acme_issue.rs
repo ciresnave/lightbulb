@@ -26,11 +26,7 @@ pub(crate) fn certified_key(cert_pem: &[u8], key_pem: &[u8]) -> Result<Certified
     anyhow::ensure!(!certs.is_empty(), "No certificate found in PEM file");
     let key = rustls_pemfile::private_key(&mut Cursor::new(key_pem))?
         .context("No private key found in PEM file")?;
-    Ok(CertifiedKey::from_der(
-        certs,
-        key,
-        &rustls::crypto::ring::default_provider(),
-    )?)
+    Ok(CertifiedKey::from_der(certs, key, &crypto_provider())?)
 }
 
 /// What one issuance needs.
@@ -52,12 +48,20 @@ pub(crate) struct IssueParams<'a> {
 
 const ACCOUNT_FILE: &str = "acme_account.json";
 
+/// The one place Lightbulb names rustls's ring provider. rustls 0.23.48 deprecates `ring::default_provider` because ring
+/// has no post-quantum key exchange, and points at `aws-lc-rs`; this build keeps `aws-lc-rs` (a C toolchain
+/// dependency) out on purpose, so the deprecation is allowed here, once, rather than at every TLS site.
+#[allow(deprecated)]
+pub(crate) fn crypto_provider() -> rustls::crypto::CryptoProvider {
+    rustls::crypto::ring::default_provider()
+}
+
 /// Install the process-wide rustls crypto provider (ring) once. Two backends can be present in the dependency graph, so
 /// the provider is chosen explicitly at startup, before any TLS is built.
 pub(crate) fn ensure_crypto_provider() {
     static ONCE: std::sync::Once = std::sync::Once::new();
     ONCE.call_once(|| {
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        let _ = crypto_provider().install_default();
     });
 }
 
@@ -292,7 +296,7 @@ mod tests {
             loopback(&directory),
             "refusing {directory}: only a loopback Pebble directory is allowed, never a real CA"
         );
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        let _ = super::crypto_provider().install_default();
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("tests/pebble/certs/pebble.minica.pem");
         let builder = Account::builder_with_root(&root).expect("Pebble root");
