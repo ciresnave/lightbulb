@@ -40,6 +40,8 @@ pub mod manager;
 pub mod model_select;
 pub mod ollama;
 pub mod openai;
+#[cfg(test)]
+mod openapi_tests;
 pub mod persistant_migrate;
 pub mod registry;
 pub mod security_event;

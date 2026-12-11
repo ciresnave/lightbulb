@@ -1,0 +1,1215 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Lightbulb HTTP API",
+    "version": "1",
+    "description": "Routes served by lightbulb. Hand-maintained; a test in src/api/openapi_tests.rs fails when the paths or methods here differ from the router. Request schemas are not checked by that test. The openai, ollama, admin and reserved groups can each be switched off in the server configuration.",
+    "license": {
+      "name": "MIT OR Apache-2.0",
+      "identifier": "MIT OR Apache-2.0"
+    }
+  },
+  "security": [
+    {
+      "bearer": []
+    }
+  ],
+  "paths": {
+    "/v1/chat/completions": {
+      "post": {
+        "tags": [
+          "openai"
+        ],
+        "summary": "Chat completion",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChatCompletionRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "A completion, or an event stream when stream is true."
+          },
+          "400": {
+            "description": "A parameter is invalid or unsupported."
+          },
+          "401": {
+            "description": "Missing or invalid API key."
+          }
+        }
+      }
+    },
+    "/v1/completions": {
+      "post": {
+        "tags": [
+          "openai"
+        ],
+        "summary": "Text completion",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CompletionRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success."
+          },
+          "400": {
+            "description": "A parameter is invalid or unsupported."
+          },
+          "401": {
+            "description": "Missing or invalid API key."
+          }
+        }
+      }
+    },
+    "/v1/embeddings": {
+      "post": {
+        "tags": [
+          "openai"
+        ],
+        "summary": "Embeddings",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmbeddingRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success."
+          },
+          "400": {
+            "description": "The request is invalid."
+          },
+          "401": {
+            "description": "Missing or invalid API key."
+          }
+        }
+      }
+    },
+    "/v1/models": {
+      "get": {
+        "tags": [
+          "openai"
+        ],
+        "summary": "List models",
+        "responses": {
+          "200": {
+            "description": "Success."
+          },
+          "401": {
+            "description": "Missing or invalid API key."
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "openai"
+        ],
+        "summary": "List models (same as GET)",
+        "responses": {
+          "200": {
+            "description": "Success."
+          },
+          "401": {
+            "description": "Missing or invalid API key."
+          }
+        }
+      }
+    },
+    "/v1/models/{model}": {
+      "get": {
+        "tags": [
+          "openai"
+        ],
+        "summary": "Describe one model",
+        "parameters": [
+          {
+            "name": "model",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success."
+          },
+          "404": {
+            "description": "No such model."
+          },
+          "401": {
+            "description": "Missing or invalid API key."
+          }
+        }
+      }
+    },
+    "/api/embed": {
+      "post": {
+        "tags": [
+          "ollama"
+        ],
+        "summary": "Embeddings, Ollama request shape",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OllamaEmbedRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success."
+          },
+          "400": {
+            "description": "The request is invalid."
+          },
+          "401": {
+            "description": "Missing or invalid API key."
+          }
+        }
+      }
+    },
+    "/v1/lightbulb/admin/cache/stats": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Prefix cache statistics",
+        "responses": {
+          "200": {
+            "description": "Success."
+          },
+          "401": {
+            "description": "Missing or invalid API key."
+          },
+          "403": {
+            "description": "The key does not have the admin role."
+          }
+        }
+      }
+    },
+    "/v1/lightbulb/admin/cache/clear": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Clear the prefix cache (asynchronous)",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClearCacheRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success."
+          },
+          "401": {
+            "description": "Missing or invalid API key."
+          },
+          "403": {
+            "description": "The key does not have the admin role."
+          }
+        }
+      }
+    },
+    "/v1/lightbulb/admin/cache/policy": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Prefix cache settings",
+        "responses": {
+          "200": {
+            "description": "Success."
+          },
+          "401": {
+            "description": "Missing or invalid API key."
+          },
+          "403": {
+            "description": "The key does not have the admin role."
+          }
+        }
+      }
+    },
+    "/v1/lightbulb/admin/scheduler/queue": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Queued requests",
+        "responses": {
+          "200": {
+            "description": "Success."
+          },
+          "401": {
+            "description": "Missing or invalid API key."
+          },
+          "403": {
+            "description": "The key does not have the admin role."
+          }
+        }
+      }
+    },
+    "/v1/lightbulb/admin/scheduler/stats": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Scheduler statistics",
+        "responses": {
+          "200": {
+            "description": "Success."
+          },
+          "401": {
+            "description": "Missing or invalid API key."
+          },
+          "403": {
+            "description": "The key does not have the admin role."
+          }
+        }
+      }
+    },
+    "/v1/lightbulb/admin/metrics": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "System metrics",
+        "responses": {
+          "200": {
+            "description": "Success."
+          },
+          "401": {
+            "description": "Missing or invalid API key."
+          },
+          "403": {
+            "description": "The key does not have the admin role."
+          }
+        }
+      }
+    },
+    "/v1/lightbulb/admin/system/info": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Version, serving device and retention budget",
+        "responses": {
+          "200": {
+            "description": "Success."
+          },
+          "401": {
+            "description": "Missing or invalid API key."
+          },
+          "403": {
+            "description": "The key does not have the admin role."
+          }
+        }
+      }
+    },
+    "/v1/lightbulb/admin/model/info": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Information about the served model",
+        "responses": {
+          "200": {
+            "description": "Success."
+          },
+          "401": {
+            "description": "Missing or invalid API key."
+          },
+          "403": {
+            "description": "The key does not have the admin role."
+          }
+        }
+      }
+    },
+    "/v1/lightbulb/admin/api-keys": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Create an API key; the key is shown once",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateApiKeyRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success."
+          },
+          "401": {
+            "description": "Missing or invalid API key."
+          },
+          "403": {
+            "description": "The key does not have the admin role."
+          }
+        }
+      }
+    },
+    "/v1/lightbulb/admin/api-keys/{id}": {
+      "delete": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Revoke an API key",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success."
+          },
+          "503": {
+            "description": "No database is configured."
+          },
+          "401": {
+            "description": "Missing or invalid API key."
+          },
+          "403": {
+            "description": "The key does not have the admin role."
+          }
+        }
+      }
+    },
+    "/v1/lightbulb/admin/api-keys/{id}/rotate": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Replace an API key",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success."
+          },
+          "503": {
+            "description": "No database is configured."
+          },
+          "401": {
+            "description": "Missing or invalid API key."
+          },
+          "403": {
+            "description": "The key does not have the admin role."
+          }
+        }
+      }
+    },
+    "/v1/lightbulb/admin/models/{name}/unload": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Unload a model",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success."
+          },
+          "404": {
+            "description": "The model is not loaded."
+          },
+          "409": {
+            "description": "A request is running on it."
+          },
+          "501": {
+            "description": "This server has no model manager."
+          },
+          "401": {
+            "description": "Missing or invalid API key."
+          },
+          "403": {
+            "description": "The key does not have the admin role."
+          }
+        }
+      }
+    },
+    "/v1/lightbulb/admin/models/pull": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Download a model",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PullRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success."
+          },
+          "202": {
+            "description": "Accepted; the body has the job id."
+          },
+          "400": {
+            "description": "The model name is invalid."
+          },
+          "409": {
+            "description": "That repository is already being pulled."
+          },
+          "501": {
+            "description": "This server has no models directory."
+          },
+          "401": {
+            "description": "Missing or invalid API key."
+          },
+          "403": {
+            "description": "The key does not have the admin role."
+          }
+        }
+      }
+    },
+    "/v1/lightbulb/admin/models/pull/{id}": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "State of a background download",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success."
+          },
+          "404": {
+            "description": "No such job."
+          },
+          "401": {
+            "description": "Missing or invalid API key."
+          },
+          "403": {
+            "description": "The key does not have the admin role."
+          }
+        }
+      }
+    },
+    "/v1/lightbulb/knowledge/query": {
+      "post": {
+        "tags": [
+          "reserved"
+        ],
+        "summary": "Reserved, not implemented",
+        "responses": {
+          "501": {
+            "description": "Not implemented; nothing is stored or changed."
+          },
+          "401": {
+            "description": "Missing or invalid API key."
+          }
+        }
+      }
+    },
+    "/v1/lightbulb/knowledge/add": {
+      "post": {
+        "tags": [
+          "reserved"
+        ],
+        "summary": "Reserved, not implemented",
+        "responses": {
+          "501": {
+            "description": "Not implemented; nothing is stored or changed."
+          },
+          "401": {
+            "description": "Missing or invalid API key."
+          }
+        }
+      }
+    },
+    "/v1/lightbulb/knowledge/validate": {
+      "post": {
+        "tags": [
+          "reserved"
+        ],
+        "summary": "Reserved, not implemented",
+        "responses": {
+          "501": {
+            "description": "Not implemented; nothing is stored or changed."
+          },
+          "401": {
+            "description": "Missing or invalid API key."
+          }
+        }
+      }
+    },
+    "/v1/lightbulb/reasoning/budget": {
+      "post": {
+        "tags": [
+          "reserved"
+        ],
+        "summary": "Reserved, not implemented",
+        "responses": {
+          "501": {
+            "description": "Not implemented; nothing is stored or changed."
+          },
+          "401": {
+            "description": "Missing or invalid API key."
+          }
+        }
+      }
+    },
+    "/v1/lightbulb/reasoning/convergence": {
+      "get": {
+        "tags": [
+          "reserved"
+        ],
+        "summary": "Reserved, not implemented",
+        "responses": {
+          "501": {
+            "description": "Not implemented; nothing is stored or changed."
+          },
+          "401": {
+            "description": "Missing or invalid API key."
+          }
+        }
+      }
+    },
+    "/v1/lightbulb/reasoning/stats": {
+      "get": {
+        "tags": [
+          "reserved"
+        ],
+        "summary": "Reserved, not implemented",
+        "responses": {
+          "501": {
+            "description": "Not implemented; nothing is stored or changed."
+          },
+          "401": {
+            "description": "Missing or invalid API key."
+          }
+        }
+      }
+    },
+    "/v1/lightbulb/state/save": {
+      "post": {
+        "tags": [
+          "reserved"
+        ],
+        "summary": "Reserved, not implemented",
+        "responses": {
+          "501": {
+            "description": "Not implemented; nothing is stored or changed."
+          },
+          "401": {
+            "description": "Missing or invalid API key."
+          }
+        }
+      }
+    },
+    "/v1/lightbulb/state/restore": {
+      "post": {
+        "tags": [
+          "reserved"
+        ],
+        "summary": "Reserved, not implemented",
+        "responses": {
+          "501": {
+            "description": "Not implemented; nothing is stored or changed."
+          },
+          "401": {
+            "description": "Missing or invalid API key."
+          }
+        }
+      }
+    },
+    "/v1/lightbulb/state/branch": {
+      "post": {
+        "tags": [
+          "reserved"
+        ],
+        "summary": "Reserved, not implemented",
+        "responses": {
+          "501": {
+            "description": "Not implemented; nothing is stored or changed."
+          },
+          "401": {
+            "description": "Missing or invalid API key."
+          }
+        }
+      }
+    },
+    "/v1/lightbulb/state/list": {
+      "get": {
+        "tags": [
+          "reserved"
+        ],
+        "summary": "Reserved, not implemented",
+        "responses": {
+          "501": {
+            "description": "Not implemented; nothing is stored or changed."
+          },
+          "401": {
+            "description": "Missing or invalid API key."
+          }
+        }
+      }
+    },
+    "/v1/lightbulb/tools/list": {
+      "get": {
+        "tags": [
+          "reserved"
+        ],
+        "summary": "Reserved, not implemented",
+        "responses": {
+          "501": {
+            "description": "Not implemented; nothing is stored or changed."
+          },
+          "401": {
+            "description": "Missing or invalid API key."
+          }
+        }
+      }
+    },
+    "/v1/lightbulb/tools/register": {
+      "post": {
+        "tags": [
+          "reserved"
+        ],
+        "summary": "Reserved, not implemented",
+        "responses": {
+          "501": {
+            "description": "Not implemented; nothing is stored or changed."
+          },
+          "401": {
+            "description": "Missing or invalid API key."
+          }
+        }
+      }
+    },
+    "/health": {
+      "get": {
+        "tags": [
+          "operations"
+        ],
+        "summary": "Liveness",
+        "responses": {
+          "200": {
+            "description": "Success."
+          }
+        },
+        "security": []
+      }
+    },
+    "/health/ready": {
+      "get": {
+        "tags": [
+          "operations"
+        ],
+        "summary": "Readiness",
+        "responses": {
+          "200": {
+            "description": "Success."
+          },
+          "503": {
+            "description": "Not ready."
+          }
+        },
+        "security": []
+      }
+    },
+    "/metrics": {
+      "get": {
+        "tags": [
+          "operations"
+        ],
+        "summary": "Prometheus metrics (only when the metrics endpoint is enabled)",
+        "responses": {
+          "200": {
+            "description": "Success."
+          }
+        },
+        "security": []
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "bearer": {
+        "type": "http",
+        "scheme": "bearer"
+      }
+    },
+    "schemas": {
+      "ChatMessage": {
+        "type": "object",
+        "properties": {
+          "role": {
+            "type": "string",
+            "description": "system, user, assistant, tool or function."
+          },
+          "content": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "tool_calls": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "tool_call_id": {
+            "type": "string",
+            "description": "On a tool message: the call this is the result of."
+          }
+        },
+        "required": [
+          "role",
+          "content"
+        ]
+      },
+      "ChatCompletionRequest": {
+        "type": "object",
+        "properties": {
+          "model": {
+            "type": "string"
+          },
+          "messages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChatMessage"
+            }
+          },
+          "temperature": {
+            "type": "number",
+            "description": "Sampling temperature, 0.0-2.0."
+          },
+          "top_p": {
+            "type": "number",
+            "description": "Nucleus sampling mass in (0, 1]; default 1.",
+            "default": 1
+          },
+          "top_k": {
+            "type": "integer",
+            "description": "Keep the k most probable tokens; 0 disables (not an OpenAI field).",
+            "minimum": 0
+          },
+          "min_p": {
+            "type": "number",
+            "description": "Drop tokens below min_p times the top probability; 0 disables (not an OpenAI field).",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "repetition_penalty": {
+            "type": "number",
+            "description": "Multiplicative penalty on seen tokens, > 0; 1 disables (not an OpenAI field)."
+          },
+          "presence_penalty": {
+            "type": "number",
+            "description": "Subtracted once from the logit of any token already generated.",
+            "minimum": -2,
+            "maximum": 2
+          },
+          "frequency_penalty": {
+            "type": "number",
+            "description": "Subtracted from a token's logit per occurrence.",
+            "minimum": -2,
+            "maximum": 2
+          },
+          "seed": {
+            "type": "integer",
+            "description": "Sampling seed; reproducible on the same build and device, best effort."
+          },
+          "max_tokens": {
+            "type": "integer",
+            "description": "Maximum tokens to generate."
+          },
+          "n": {
+            "type": "integer",
+            "description": "Number of completions.",
+            "default": 1
+          },
+          "stop": {
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            ],
+            "description": "Stop sequence, or a list of them."
+          },
+          "stream": {
+            "type": "boolean",
+            "description": "Answer as server-sent events.",
+            "default": false
+          },
+          "stream_options": {
+            "type": "object",
+            "properties": {
+              "include_usage": {
+                "type": "boolean"
+              }
+            }
+          },
+          "logprobs": {
+            "type": "boolean",
+            "description": "Return each token's log-probability."
+          },
+          "top_logprobs": {
+            "type": "integer",
+            "description": "Alternatives per token; requires logprobs.",
+            "minimum": 0,
+            "maximum": 20
+          },
+          "tools": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "tool_choice": {
+            "type": "string",
+            "description": "Only \"auto\" (default) and \"none\" are implemented.",
+            "enum": [
+              "auto",
+              "none"
+            ]
+          },
+          "response_format": {
+            "type": "object",
+            "description": "text, json_object or json_schema. Checked with regeneration, not constrained decoding."
+          },
+          "chat_template_kwargs": {
+            "type": "object",
+            "properties": {
+              "enable_thinking": {
+                "type": "boolean"
+              },
+              "preserve_thinking": {
+                "type": "boolean"
+              }
+            }
+          },
+          "lightbulb": {
+            "type": "object",
+            "description": "Lightbulb extensions; see docs/API-EXTENSIONS.md."
+          }
+        },
+        "required": [
+          "model",
+          "messages"
+        ]
+      },
+      "CompletionRequest": {
+        "type": "object",
+        "properties": {
+          "model": {
+            "type": "string"
+          },
+          "prompt": {
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            ],
+            "description": "A list is joined with newlines into one prompt."
+          },
+          "temperature": {
+            "type": "number",
+            "description": "Sampling temperature, 0.0-2.0."
+          },
+          "top_p": {
+            "type": "number",
+            "description": "Nucleus sampling mass in (0, 1]; default 1.",
+            "default": 1
+          },
+          "top_k": {
+            "type": "integer",
+            "description": "Keep the k most probable tokens; 0 disables (not an OpenAI field).",
+            "minimum": 0
+          },
+          "min_p": {
+            "type": "number",
+            "description": "Drop tokens below min_p times the top probability; 0 disables (not an OpenAI field).",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "repetition_penalty": {
+            "type": "number",
+            "description": "Multiplicative penalty on seen tokens, > 0; 1 disables (not an OpenAI field)."
+          },
+          "presence_penalty": {
+            "type": "number",
+            "description": "Subtracted once from the logit of any token already generated.",
+            "minimum": -2,
+            "maximum": 2
+          },
+          "frequency_penalty": {
+            "type": "number",
+            "description": "Subtracted from a token's logit per occurrence.",
+            "minimum": -2,
+            "maximum": 2
+          },
+          "seed": {
+            "type": "integer",
+            "description": "Sampling seed; reproducible on the same build and device, best effort."
+          },
+          "max_tokens": {
+            "type": "integer",
+            "description": "Maximum tokens to generate."
+          },
+          "n": {
+            "type": "integer",
+            "description": "Number of completions.",
+            "default": 1
+          },
+          "stop": {
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            ],
+            "description": "Stop sequence, or a list of them."
+          },
+          "best_of": {
+            "type": "integer",
+            "description": "Generate this many candidates and return the best by mean log-probability.",
+            "minimum": 1,
+            "maximum": 8
+          },
+          "echo": {
+            "type": "boolean",
+            "description": "Include the prompt in the output.",
+            "default": false
+          },
+          "logprobs": {
+            "type": "integer",
+            "description": "Alternatives to return per token; not combinable with echo.",
+            "minimum": 0,
+            "maximum": 20
+          }
+        },
+        "required": [
+          "model",
+          "prompt"
+        ]
+      },
+      "EmbeddingRequest": {
+        "type": "object",
+        "properties": {
+          "model": {
+            "type": "string"
+          },
+          "input": {
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            ],
+            "description": "Text or texts. Token-id input is refused."
+          },
+          "encoding_format": {
+            "type": "string",
+            "description": "Default float.",
+            "enum": [
+              "float",
+              "base64"
+            ]
+          },
+          "dimensions": {
+            "type": "integer",
+            "description": "Output width; default is the model's native width."
+          },
+          "user": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "model",
+          "input"
+        ]
+      },
+      "OllamaEmbedRequest": {
+        "type": "object",
+        "properties": {
+          "model": {
+            "type": "string"
+          },
+          "input": {
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            ]
+          },
+          "truncate": {
+            "type": "boolean",
+            "description": "Over-length input is refused either way."
+          },
+          "dimensions": {
+            "type": "integer"
+          },
+          "options": {
+            "type": "object",
+            "description": "Accepted and ignored."
+          },
+          "keep_alive": {
+            "description": "Accepted and ignored."
+          }
+        },
+        "required": [
+          "model",
+          "input"
+        ]
+      },
+      "ClearCacheRequest": {
+        "type": "object",
+        "properties": {
+          "layer_indices": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "description": "Accepted; selecting by layer is not supported."
+          },
+          "older_than_seconds": {
+            "type": "integer",
+            "description": "Accepted; selecting by age is not supported."
+          }
+        }
+      },
+      "CreateApiKeyRequest": {
+        "type": "object",
+        "properties": {
+          "role": {
+            "type": "string",
+            "description": "May not exceed the caller's own role.",
+            "enum": [
+              "user",
+              "admin",
+              "llm"
+            ]
+          },
+          "expires_in_seconds": {
+            "type": "integer"
+          },
+          "description": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "role"
+        ]
+      },
+      "PullRequest": {
+        "type": "object",
+        "properties": {
+          "model": {
+            "type": "string",
+            "description": "What to download."
+          },
+          "wait": {
+            "type": "boolean",
+            "description": "false answers 202 with a job id and downloads in the background.",
+            "default": true
+          }
+        },
+        "required": [
+          "model"
+        ]
+      }
+    }
+  }
+}
