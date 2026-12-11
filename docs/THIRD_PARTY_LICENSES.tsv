@@ -6,7 +6,7 @@ allocator-api2@0.2.22		X									X
 android_system_properties@0.1.7		X									X					
 anstream@1.0.1		X									X					
 anstyle@1.0.15		X									X					
-anstyle-parse@1.0.1		X									X					
+anstyle-parse@1.0.0		X									X					
 anstyle-query@1.1.6		X									X					
 anstyle-wincon@3.0.12		X									X					
 anyhow@1.0.105		X									X					
@@ -67,7 +67,7 @@ colored@3.1.1													X
 combine@4.6.10											X					
 compact_str@0.9.1											X					
 config@0.15.27		X									X					
-const-oid@0.10.3		X									X					
+const-oid@0.10.2		X									X					
 const-random@0.1.20		X									X					
 const-random-macro@0.1.18		X									X					
 const-str@1.1.0											X					
@@ -88,7 +88,7 @@ crossbeam-channel@0.5.17		X									X
 crossbeam-deque@0.8.8		X									X					
 crossbeam-epoch@0.9.21		X									X					
 crossbeam-queue@0.3.14		X									X					
-crossbeam-utils@0.8.23		X									X					
+crossbeam-utils@0.8.22		X									X					
 crunchy@0.2.4											X					
 crypto-common@0.1.6		X									X					
 crypto-common@0.2.2		X									X					
@@ -145,7 +145,7 @@ fastrand@2.5.0		X									X
 fdeflate@0.3.7		X									X					
 find-msvc-tools@0.1.18		X									X					
 fireline-grammar@0.19.0		X									X					
-flate2@1.1.11		X									X					
+flate2@1.1.9		X									X					
 float8@0.7.0											X					
 fluent-uri@0.4.1											X					
 fnv@1.0.7		X									X					
@@ -304,7 +304,6 @@ minijinja@3.1.0		X
 minijinja-contrib@3.1.0		X														
 minimal-lexical@0.2.1		X									X					
 miniz_oxide@0.8.9		X									X					X
-miniz_oxide@0.9.1		X									X					X
 mio@1.2.6											X					
 mlmf-awq@0.12.3		X									X					
 mlmf-core@0.12.3		X									X					
@@ -438,7 +437,7 @@ ring@0.17.14		X							X
 role-system@0.1.0		X									X					
 ron@0.12.3		X									X					
 rust-ini@0.21.3											X					
-rustc-hash@2.1.4		X									X					
+rustc-hash@2.1.3		X									X					
 rustc_version@0.4.1		X									X					
 rusticata-macros@4.1.0		X									X					
 rustix@1.1.6		X	X								X					
@@ -558,7 +557,7 @@ tower-service@0.3.3											X
 tracing@0.1.44											X					
 tracing-appender@0.2.5											X					
 tracing-attributes@0.1.32											X					
-tracing-core@0.1.37											X					
+tracing-core@0.1.36											X					
 tracing-log@0.2.0											X					
 tracing-serde@0.2.0											X					
 tracing-subscriber@0.3.23											X					
@@ -579,7 +578,7 @@ unicode-normalization@0.1.26		X									X			X
 unicode-normalization-alignments@0.1.12		X									X					
 unicode-properties@0.1.5		X									X			X		
 unicode-segmentation@1.14.0		X									X					
-unicode-width@0.2.3		X									X					
+unicode-width@0.2.2		X									X					
 unicode_categories@0.1.1		X									X					
 unisql-core@0.29.1		X									X					
 unsafe-libyaml@0.2.11											X					
