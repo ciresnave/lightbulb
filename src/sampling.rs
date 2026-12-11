@@ -4,7 +4,7 @@
 use rand::distr::Distribution;
 use rand::distr::weighted::WeightedIndex;
 use rand::rngs::StdRng;
-use rand::{Rng, SeedableRng};
+use rand::{RngExt, SeedableRng};
 
 /// Apply temperature scaling to logits in-place
 pub fn apply_temperature(logits: &mut [f32], temperature: f32) {
@@ -64,7 +64,7 @@ pub fn sample_from_logits(logits: &[f32], seed: u64) -> usize {
     if sum == 0.0 || !sum.is_finite() {
         // fallback: uniform
         let mut rng = StdRng::seed_from_u64(seed);
-        return rng.gen_range(0..logits.len());
+        return rng.random_range(0..logits.len());
     }
     for p in &mut probs {
         *p /= sum;

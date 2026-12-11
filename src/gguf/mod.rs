@@ -670,7 +670,7 @@ impl Content {
             .map(|t| AddedToken::from(t.clone(), true))
             .collect();
         if !specials.is_empty() {
-            tokenizer.add_special_tokens(&specials);
+            tokenizer.add_special_tokens(specials);
         }
 
         // `tokenizer.ggml.add_bos_token` is a real per-model field and it
@@ -850,7 +850,7 @@ impl Content {
             }
         }
         if !specials.is_empty() {
-            tokenizer.add_special_tokens(&specials);
+            tokenizer.add_special_tokens(specials);
         }
 
         Ok(tokenizer)
@@ -952,7 +952,7 @@ impl Content {
             h.update((t.len() as u64).to_le_bytes());
             h.update(t.as_bytes());
         }
-        format!("{:x}", h.finalize())
+        hex::encode(h.finalize())
     }
 
     /// Vocabularies whose derived merges have been checked against an ORACLE.

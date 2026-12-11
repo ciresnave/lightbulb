@@ -78,7 +78,7 @@ fn paragraphs(paras: usize, seed: usize) -> String {
 
 /// (cpu %, free RAM GiB) sampled over ~1 s.
 fn load() -> (f32, f64) {
-    let mut sys = sysinfo::System::new();
+    let mut sys = sysinfo::System::new().expect("sampling this system");
     sys.refresh_cpu_usage();
     std::thread::sleep(Duration::from_millis(1100));
     sys.refresh_cpu_usage();

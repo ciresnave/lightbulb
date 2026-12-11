@@ -607,7 +607,7 @@ fn logits_digest(logits: &[f32]) -> String {
     for &v in logits {
         h.update(v.to_bits().to_le_bytes());
     }
-    format!("{:x}", h.finalize())
+    hex::encode(h.finalize())
 }
 
 fn derive_step(step: usize, logits: &[f32]) -> GoldenStep {
@@ -2481,7 +2481,7 @@ fn sha256_file(p: &Path) -> String {
         Ok(bytes) => {
             let mut h = Sha256::new();
             h.update(&bytes);
-            format!("{:x}", h.finalize())
+            hex::encode(h.finalize())
         }
         Err(e) => format!("unreadable: {e}"),
     }

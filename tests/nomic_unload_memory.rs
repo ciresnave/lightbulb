@@ -25,7 +25,7 @@ fn mib(b: u64) -> f64 {
 
 fn proc_mem() -> (f64, f64) {
     let pid = sysinfo::get_current_pid().unwrap();
-    let mut sys = sysinfo::System::new();
+    let mut sys = sysinfo::System::new().expect("sampling this system");
     sys.refresh_processes(sysinfo::ProcessesToUpdate::Some(&[pid]), true);
     let p = sys.process(pid).expect("own process");
     (mib(p.memory()), mib(p.virtual_memory()))

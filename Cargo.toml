@@ -36,7 +36,7 @@
     clap               = { version = "4", features = ["derive"] }
     ggml-quants        = "0.1.0"
     # JSON Schema validation for `response_format: json_schema` (A5).
-    jsonschema         = { version = "0.60", default-features = false }
+    jsonschema         = { version = "0.65", default-features = false }
     memmap2            = "0.9"
     mlmf-gguf          = "0.12.3"
     mlmf-source-hub    = "0.12.3"
@@ -62,7 +62,7 @@
     #                 a failing template log "which template failed and why"
     #
     # `loader` stays out: templates arrive as strings, never paths.
-    minijinja          = { version = "2", features = ["macros", "loop_controls", "json", "serde", "debug"] }
+    minijinja          = { version = "3.1", features = ["macros", "loop_controls", "json", "serde", "debug"] }
     # Python method compatibility for the same templates. Jinja2's values ARE
     # Python objects, so `"x".startswith(...)`, `s.strip('\n')`, `s.split(...)`
     # and `d.items()` come free there; minijinja's do not, and it reports
@@ -77,20 +77,20 @@
     # Pinned to 2.23 rather than "2": `pycompat` did not exist in 2.0, and the
     # callback signature is tied to the `minijinja` version — both crates
     # resolve to the same 2.x release, so they must move together.
-    minijinja-contrib  = { version = "2.23", features = ["pycompat"] }
-    parking_lot        = "0.12"
+    minijinja-contrib  = { version = "3.1", features = ["pycompat"] }
+    parking_lot        = "0.13"
     # Thin persistence layer over OpenDAL (crates.io, not git/path — CIRESNAVE-EXPECTATIONS §6.8).
     # Backs `cache::tiered_storage::FileDiskStore`'s disk tier; declares the needs it uses
     # (read/write/delete/atomic-replace) and is refused at open if the backend can't give them.
-    persistant         = "0.18.40"
-    rand               = "0.9"
+    persistant         = "0.28.4"
+    rand               = "0.10"
     rayon              = "1.10"
     regex              = "1"
     serde              = { version = "1", features = ["derive"] }
     serde_json         = "1"
-    sha2               = "0.10"
+    sha2               = "0.11"
     thiserror          = "2"
-    tokenizers         = { version = "0.21", default-features = false, features = ["onig"] }
+    tokenizers         = { version = "0.23", default-features = false, features = ["onig"] }
     tokio              = { version = "1", features = ["macros", "rt-multi-thread"] }
     tokio-stream       = "0.1"
     tracing            = "0.1"
@@ -105,16 +105,16 @@
     futures            = "0.3"
     futures-util       = "0.3"
     hex                = "0.4"
-    reqwest            = { version = "0.12", default-features = false, features = ["json", "stream", "rustls-tls-manual-roots"] }
-    persistant-sqlx       = "0.18.40"
-    persistant-relational = "0.18.40"
+    reqwest            = { version = "0.13", default-features = false, features = ["json", "stream", "rustls-no-provider"] }
+    persistant-sqlx       = "0.28.4"
+    persistant-relational = "0.28.4"
     # Only to pick a `TlsPolicy` for `PgBackend::connect_with` from
     # `DATABASE_URL`'s own `sslmode` (and to recognize a loopback host) --
     # see `tls_policy_for` in `api/mod.rs`. `connect_with`'s pool bounds
     # (max_connections/acquire_timeout) are `persistant_sqlx::ConnectOptions`
     # fields, so no direct `sqlx` dependency is needed any more.
     url                = "2.5"
-    tower-http         = { version = "0.6", features = ["cors", "trace", "request-id"] }
+    tower-http         = { version = "0.7", features = ["cors", "trace", "request-id"] }
 
     # TLS/Certificate dependencies
     tokio-rustls       = { version = "0.26", default-features = false, features = ["ring", "logging", "tls12"] }
@@ -125,7 +125,7 @@
     instant-acme       = { version = "0.8", default-features = false, features = ["ring", "hyper-rustls"] }
     x509-parser        = "0.18"
     time               = { version = "0.3", features = ["parsing", "formatting"] }
-    base64             = "0.22"
+    base64             = "0.23"
     hyper-util         = { version = "0.1", features = ["tokio", "server", "service"] }
     tower              = { version = "0.5", features = ["util"] }
     http-body-util     = "0.1"
@@ -222,7 +222,7 @@
     # Fuel's device inventory (name, total memory) for `model_fuel::device`; only
     # the CUDA arm is read today, so it rides on `fuel-cuda`.
     fuel-hardware = { version = "0.89.6", optional = true }
-sysinfo = { version = "0.39.6", default-features = false, features = ["system", "disk"] }
+sysinfo = { version = "0.40.5", default-features = false, features = ["system", "disk"] }
     # `metrics` is a pure facade (the `gauge!`/`counter!` macros record
     # against a global recorder, with no dependencies of their own beyond
     # that). `metrics-exporter-prometheus` default-features pulls in its
@@ -232,8 +232,8 @@ sysinfo = { version = "0.39.6", default-features = false, features = ["system", 
     # not a second listener, and nothing pushes to a gateway. Disabling
     # defaults keeps aws-lc-rs out of the tree, which this project removed
     # once already (see the "Replace aws-lc-rs with ring" commit).
-    metrics = "0.24"
-    metrics-exporter-prometheus = { version = "0.18", default-features = false }
+    metrics = "0.25"
+    metrics-exporter-prometheus = { version = "0.19", default-features = false }
 
 [[bin]]
 name = "lightbulb-cli"
@@ -261,7 +261,7 @@ fuel-quantized = "0.89.6"
 # resulting schema directly (information_schema/pg_indexes), independent
 # of persistant_sqlx's own Value-typed query path.
 tokio-postgres = "0.7"
-refinery       = { version = "0.9", features = ["tokio-postgres"] }
+refinery       = { version = "0.10", features = ["tokio-postgres"] }
 # tests/api_integration_tests.rs's own test setup/verification helpers also
 # use tokio_postgres directly (provisioning keys, checking revoked-key
 # state) and bind/read `uuid::Uuid` params -- tokio_postgres has no
@@ -278,14 +278,14 @@ postgres-types = { version = "0.2", features = ["with-uuid-1"] }
 # exhaustive match on Node/Family, and no Tolerance::Exact diff call, so none
 # of the 0.4.0 breaking changes apply to this file's usage — verified by
 # running the suite after the bump, not assumed.
-kiss-ref-core  = "0.4.0"
-kiss-ops-vocab = "0.4.0"
+kiss-ref-core  = "0.7.1"
+kiss-ops-vocab = "0.7.1"
 tempfile       = "3"
 # Live-server load/stress tests (tests/load_stress_tests.rs): ant-first HTTP client.
-httpant-client = "0.7.1"
+httpant-client = "0.9.12"
 tower          = { version = "0.5", features = ["util"] }
 http-body-util = "0.1"
-base64         = "0.22"
+base64         = "0.23"
 criterion      = { version = "0.8", features = ["html_reports"] }
 # Writes the tiny synthetic Llama checkpoints used by the checkpoint/GGUF
 # #[ignore] fixture plan (docs/CHECKPOINT_FIXTURE_FEASIBILITY.md) -- already

@@ -13,7 +13,7 @@ use axum::{
     routing::{delete, get, post},
 };
 use chrono::NaiveDateTime;
-use rand::RngCore;
+use rand::Rng;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -347,10 +347,19 @@ pub struct SchedulerStatsResponse {
 /// `scheduler_memory_used_bytes`/`eviction_pressure` are gated on that flag
 /// the same way `scheduler_queue`'s counts are -- see its doc comment.
 async fn scheduler_stats(State(state): State<AppState>) -> impl IntoResponse {
-    let memory_usage_bytes = {
+    let sample = {
         let mut sys = state.live_system.lock().unwrap_or_else(|e| e.into_inner());
-        sys.refresh_memory();
-        sys.used_memory() as usize
+        sys.as_mut().map(|sys| {
+            sys.refresh_memory();
+            sys.used_memory() as usize
+        })
+    };
+    let Some(memory_usage_bytes) = sample else {
+        return (
+            StatusCode::SERVICE_UNAVAILABLE,
+            "system metrics are not available on this system",
+        )
+            .into_response();
     };
 
     let scheduler_stats = state
@@ -386,7 +395,7 @@ async fn scheduler_stats(State(state): State<AppState>) -> impl IntoResponse {
         unavailable_reason: Some(unavailable_reason),
     };
 
-    (StatusCode::OK, Json(response))
+    (StatusCode::OK, Json(response)).into_response()
 }
 
 /// System metrics response
@@ -431,15 +440,24 @@ pub struct GpuMetrics {
 /// bindings, tracked as its own ROADMAP item, not built here). An empty Vec
 /// is a true "nothing to report," unlike the previous hardcoded 0.0 scalar.
 async fn system_metrics(State(state): State<AppState>) -> impl IntoResponse {
-    let (cpu_usage_percent, memory_total_bytes, memory_used_bytes) = {
+    let sample = {
         let mut sys = state.live_system.lock().unwrap_or_else(|e| e.into_inner());
-        sys.refresh_cpu_usage();
-        sys.refresh_memory();
-        (
-            sys.global_cpu_usage(),
-            sys.total_memory() as usize,
-            sys.used_memory() as usize,
+        sys.as_mut().map(|sys| {
+            sys.refresh_cpu_usage();
+            sys.refresh_memory();
+            (
+                sys.global_cpu_usage(),
+                sys.total_memory() as usize,
+                sys.used_memory() as usize,
+            )
+        })
+    };
+    let Some((cpu_usage_percent, memory_total_bytes, memory_used_bytes)) = sample else {
+        return (
+            StatusCode::SERVICE_UNAVAILABLE,
+            "system metrics are not available on this system",
         )
+            .into_response();
     };
 
     let response = SystemMetricsResponse {
@@ -449,7 +467,7 @@ async fn system_metrics(State(state): State<AppState>) -> impl IntoResponse {
         gpu_metrics: vec![],
     };
 
-    (StatusCode::OK, Json(response))
+    (StatusCode::OK, Json(response)).into_response()
 }
 
 /// What this process is and how it is configured, read-only. Sits behind the admin check like every route here.
@@ -640,7 +658,7 @@ async fn create_api_key(
 
     // Generate a random API key (32 bytes = 64 hex chars)
     let api_key = {
-        let mut rng = rand::thread_rng();
+        let mut rng = rand::rng();
         let mut random_bytes = [0u8; 32];
         rng.fill_bytes(&mut random_bytes);
         format!("lb-{}", hex::encode(random_bytes))
@@ -649,7 +667,7 @@ async fn create_api_key(
     // Compute SHA-256 hash of the key
     let mut hasher = Sha256::new();
     hasher.update(api_key.as_bytes());
-    let key_hash = format!("{:x}", hasher.finalize());
+    let key_hash = hex::encode(hasher.finalize());
 
     // Calculate expiration if requested
     let expires_at = request.expires_in_seconds.map(|seconds| {
@@ -1145,7 +1163,7 @@ async fn rotate_api_key(
     };
     let mut hasher = Sha256::new();
     hasher.update(api_key.as_bytes());
-    let key_hash = format!("{:x}", hasher.finalize());
+    let key_hash = hex::encode(hasher.finalize());
 
     let new_id = match insert_rotated_key(&mut txn, &key_hash, &role, description.as_deref()).await
     {
@@ -1717,7 +1735,9 @@ mod tests {
     /// telemetry source is wired.
     #[tokio::test]
     async fn system_metrics_reports_real_memory_not_a_hardcoded_zero() {
-        let expected_total_bytes = sysinfo::System::new_all().total_memory();
+        let expected_total_bytes = sysinfo::System::new_all()
+            .expect("sampling this system")
+            .total_memory();
 
         let req = Request::builder()
             .method("GET")
@@ -1854,7 +1874,7 @@ mod tests {
         // Used memory is system-wide, so other processes can move it by more
         // than any fixed tolerance. Sample it on both sides of the request,
         // and retry when the reading falls outside that bracket.
-        let mut sys = sysinfo::System::new();
+        let mut sys = sysinfo::System::new().expect("sampling this system");
         let mut used_now = move || {
             sys.refresh_memory();
             sys.used_memory()

@@ -140,7 +140,7 @@ etcetera@0.11.0		X									X
 event-listener@5.4.2		X									X					
 evmap@11.0.0		X									X					
 fancy-regex@0.17.0											X					
-fancy-regex@0.19.2											X					
+fancy-regex@0.20.2											X					
 fastrand@2.5.0		X									X					
 fdeflate@0.3.7		X									X					
 find-msvc-tools@0.1.9		X									X					
@@ -153,7 +153,6 @@ foldhash@0.2.0																X
 foreign-types@0.3.2		X									X					
 foreign-types-shared@0.1.1		X									X					
 form_urlencoded@1.2.3		X									X					
-fraction@0.17.0		X									X					
 fs_extra@1.3.0											X					
 fuel@0.89.6		X									X					
 fuel-backend-contract@0.89.6		X									X					
@@ -252,7 +251,9 @@ is_terminal_polyfill@1.70.2		X									X
 itertools@0.14.0		X									X					
 itoa@1.0.18		X									X					
 jiff@0.2.38											X				X	
+jiff@1.1.1											X				X	
 jiff-core@0.1.1											X				X	
+jiff-core@1.1.1											X				X	
 jiff-tzdb@0.1.9											X				X	
 jiff-tzdb-platform@0.1.3											X				X	
 jni@0.22.4		X									X					
@@ -262,9 +263,10 @@ jni-sys-macros@0.4.1		X									X
 jobserver@0.1.35		X									X					
 js-sys@0.3.103		X									X					
 json5@0.4.1									X							
-jsonschema@0.60.2											X					
-jsonschema-regex@0.60.2											X					
-jsonschema-value@0.60.2											X					
+jsonschema@0.65.0											X					
+jsonschema-graph@0.65.0											X					
+jsonschema-regex@0.65.0											X					
+jsonschema-value@0.65.0											X					
 kiss-classify-vocab@0.6.2		X									X					
 kiss-ops-vocab@0.6.2		X									X					
 kiss-ref-core@0.6.2		X									X					
@@ -272,13 +274,14 @@ konst@0.4.3																X
 konst_proc_macros@0.4.1																X
 lazy_static@1.5.0		X									X					
 left-right@0.11.8		X									X					
-libc@0.2.189		X									X					
+libc@0.2.191		X									X					
 libloading@0.8.9									X							
 libm@0.2.16											X					
 libredox@0.1.18											X					
 linux-raw-sys@0.12.1		X	X								X					
 litemap@0.8.2														X		
 lock_api@0.4.14		X									X					
+lock_api@0.5.0		X									X					
 log@0.4.33		X									X					
 loom@0.7.2											X					
 lz4_flex@0.13.2											X					
@@ -291,15 +294,14 @@ matchit@0.8.4					X						X
 md-5@0.11.0		X									X					
 memchr@2.8.3											X				X	
 memmap2@0.9.11		X									X					
-memo-map@0.3.3		X														
-metrics@0.24.6											X					
-metrics-exporter-prometheus@0.18.3		X									X					
-metrics-util@0.20.4											X					
+metrics@0.25.1											X					
+metrics-exporter-prometheus@0.19.0		X									X					
+metrics-util@0.21.0											X					
 micromap@0.3.0											X					
 mime@0.3.17		X									X					
 mime_guess@2.0.5											X					
-minijinja@2.23.0		X														
-minijinja-contrib@2.23.0		X														
+minijinja@3.1.0		X														
+minijinja-contrib@3.1.0		X														
 minimal-lexical@0.2.1		X									X					
 miniz_oxide@0.8.9		X									X					X
 mio@1.2.2											X					
@@ -327,14 +329,10 @@ nix@0.31.3											X
 nom@7.1.3											X					
 ntapi@0.4.3		X									X					
 nu-ansi-term@0.50.3											X					
-num@0.4.3		X									X					
 num-bigint@0.4.8		X									X					
-num-cmp@0.1.0		X									X					
 num-complex@0.4.6		X									X					
 num-conv@0.2.2		X									X					
 num-integer@0.1.46		X									X					
-num-iter@0.1.46		X									X					
-num-rational@0.4.2		X									X					
 num-traits@0.2.19		X									X					
 num_cpus@1.17.0		X									X					
 nvml-wrapper@0.13.0		X									X					
@@ -365,15 +363,17 @@ os_str_bytes@6.6.1		X									X
 outref@0.5.2											X					
 parking@2.2.1		X									X					
 parking_lot@0.12.5		X									X					
+parking_lot@0.13.0		X									X					
+parking_lot_core@0.10.0		X									X					
 parking_lot_core@0.9.12		X									X					
 paste@1.0.15		X									X					
 pathdiff@0.2.3		X									X					
 pem@3.0.6											X					
 percent-encoding@2.3.2		X									X					
-persistant@0.18.40		X									X					
-persistant-core@0.18.40		X									X					
-persistant-relational@0.18.40		X									X					
-persistant-sqlx@0.18.40		X									X					
+persistant@0.28.5		X									X					
+persistant-core@0.28.5		X									X					
+persistant-relational@0.28.5		X									X					
+persistant-sqlx@0.28.5		X									X					
 pest@2.8.8		X									X					
 pest_derive@2.8.8		X									X					
 pest_generator@2.8.8		X									X					
@@ -414,7 +414,7 @@ rand_core@0.6.4		X									X
 rand_core@0.9.5		X									X					
 rand_distr@0.5.1		X									X					
 rand_distr@0.6.0		X									X					
-rand_xoshiro@0.7.0		X									X					
+rand_xoshiro@0.8.2		X									X					
 rapidhash@4.5.1		X									X					
 raw-cpuid@11.6.0											X					
 rayon@1.12.0		X									X					
@@ -424,13 +424,14 @@ rcgen@0.14.8		X									X
 reborrow@0.5.5											X					
 redb@3.1.3		X									X					
 redox_syscall@0.5.18											X					
+redox_syscall@0.9.5											X					
 redox_users@0.5.2											X					
 ref-cast@1.0.27		X									X					
 ref-cast-impl@1.0.27		X									X					
-referencing@0.60.2											X					
-regex@1.13.1		X									X					
-regex-automata@0.4.16		X									X					
-regex-syntax@0.8.11		X									X					
+referencing@0.65.0											X					
+regex@1.13.2		X									X					
+regex-automata@0.4.19		X									X					
+regex-syntax@0.8.12		X									X					
 reqwest@0.12.28		X									X					
 reqwest@0.13.5		X									X					
 reqwest-middleware@0.5.2		X									X					
@@ -488,7 +489,7 @@ simd-adler32@0.3.10											X
 simd_cesu8@1.2.0		X									X					
 simdutf8@0.1.5		X									X					
 siphasher@1.0.3		X									X					
-sketches-ddsketch@0.3.1		X														
+sketches-ddsketch@0.4.2		X														
 slab@0.4.12											X					
 smallvec@1.15.2		X									X					
 socket2@0.6.5		X									X					
@@ -514,6 +515,7 @@ sync_wrapper@1.0.2		X
 synstructure@0.13.2											X					
 sysctl@0.6.0											X					
 sysinfo@0.39.6											X					
+sysinfo@0.40.5											X					
 system-analysis@0.3.0		X									X					
 system-configuration@0.7.0		X									X					
 system-configuration-sys@0.6.0		X									X					
@@ -532,7 +534,6 @@ tiny-keccak@2.0.2							X
 tinystr@0.8.3														X		
 tinyvec@1.12.0		X									X					X
 tinyvec_macros@0.1.1		X									X					X
-tokenizers@0.21.4		X														
 tokenizers@0.23.2		X														
 tokio@1.54.1											X					
 tokio-macros@2.7.2											X					
@@ -553,6 +554,7 @@ tower@0.4.13											X
 tower@0.5.3											X					
 tower-http@0.5.2											X					
 tower-http@0.6.11											X					
+tower-http@0.7.1											X					
 tower-layer@0.3.3											X					
 tower-service@0.3.3											X					
 tracing@0.1.44											X					
@@ -581,7 +583,7 @@ unicode-properties@0.1.4		X									X
 unicode-segmentation@1.13.3		X									X					
 unicode-width@0.2.2		X									X					
 unicode_categories@0.1.1		X									X					
-unisql-core@0.27.10		X									X					
+unisql-core@0.29.1		X									X					
 unsafe-libyaml@0.2.11											X					
 untrusted@0.9.0									X							
 ureq@3.5.2		X									X					

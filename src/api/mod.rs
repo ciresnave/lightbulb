@@ -558,12 +558,12 @@ impl AppState {
 }
 
 /// Shared, persistent system sampler for CPU/memory metrics. See
-/// `AppState::live_system`.
-pub type SharedSystemMetrics = std::sync::Arc<std::sync::Mutex<sysinfo::System>>;
+/// `AppState::live_system`. `None` when `sysinfo` cannot sample this system.
+pub type SharedSystemMetrics = std::sync::Arc<std::sync::Mutex<Option<sysinfo::System>>>;
 
 /// Construct a fresh `live_system` handle for `AppState`.
 pub fn new_shared_system_metrics() -> SharedSystemMetrics {
-    std::sync::Arc::new(std::sync::Mutex::new(sysinfo::System::new_all()))
+    std::sync::Arc::new(std::sync::Mutex::new(sysinfo::System::new_all().ok()))
 }
 
 /// Same literal-only loopback check as `is_loopback_bind`, applied to a
@@ -1000,9 +1000,12 @@ async fn metrics_endpoint(State(state): State<AppState>) -> impl IntoResponse {
 
     {
         let mut sys = state.live_system.lock().unwrap_or_else(|e| e.into_inner());
-        sys.refresh_memory();
-        metrics::gauge!("lightbulb_memory_total_bytes").set(sys.total_memory() as f64);
-        metrics::gauge!("lightbulb_memory_used_bytes").set(sys.used_memory() as f64);
+        // No memory gauges when the system cannot be sampled: absent, not zero.
+        if let Some(sys) = sys.as_mut() {
+            sys.refresh_memory();
+            metrics::gauge!("lightbulb_memory_total_bytes").set(sys.total_memory() as f64);
+            metrics::gauge!("lightbulb_memory_used_bytes").set(sys.used_memory() as f64);
+        }
     }
 
     (

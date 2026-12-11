@@ -110,12 +110,13 @@ fn template_value(json: &serde_json::Value) -> minijinja::Value {
             .unwrap_or_else(|| minijinja::Value::from(n.to_string())),
         Json::String(s) => minijinja::Value::from(s.as_str()),
         Json::Array(items) => items.iter().map(template_value).collect(),
-        Json::Object(map) => map
-            .iter()
-            .map(|(k, v)| (k.as_str(), template_value(v)))
-            .collect::<std::collections::BTreeMap<_, _>>()
-            .into_iter()
-            .collect(),
+        // `from_pairs`, not `collect`: collected pairs become a sequence, and `message.role` is
+        // then undefined.
+        Json::Object(map) => minijinja::Value::from_pairs(
+            map.iter()
+                .map(|(k, v)| (k.as_str(), template_value(v)))
+                .collect::<std::collections::BTreeMap<_, _>>(),
+        ),
     }
 }
 
@@ -454,8 +455,12 @@ impl ChatTemplate {
         // trailing newline must put it inside a variable tag — `{{ '<|x|>\n' }}`
         // — as TinyLlama's real template does, because a newline in trailing
         // source position is stripped by both engines.
-        env.set_trim_blocks(true);
-        env.set_lstrip_blocks(true);
+        env.set_syntax(
+            minijinja::syntax::SyntaxConfig::builder()
+                .trim_blocks(true)
+                .lstrip_blocks(true)
+                .build()?,
+        );
 
         // Jinja2's values are Python objects, so a template author gets
         // `str.startswith`, `str.strip('\n')`, `str.split(...)` and
