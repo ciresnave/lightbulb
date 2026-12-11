@@ -34,7 +34,12 @@ pub enum RetainError {
     /// Budget 0: retention is off.
     Disabled,
     /// The chain alone is larger than the budget. Nothing was evicted for it.
-    TooLarge { blocks: usize, budget: usize },
+    TooLarge {
+        /// Blocks the chain needs.
+        blocks: usize,
+        /// Blocks the store allows.
+        budget: usize,
+    },
     /// No depths given.
     Empty,
 }
@@ -54,11 +59,15 @@ impl<P> Chain<P> {
 /// An eviction the caller must carry out (`release_prefix` on `payload`).
 #[derive(Debug, PartialEq, Eq)]
 pub struct Evicted<P> {
+    /// The chain that lost a depth.
     pub chain: RetainedId,
+    /// The evicted depth, in blocks.
     pub depth: usize,
+    /// What was registered at that depth.
     pub payload: P,
 }
 
+/// Retained prefix chains kept within a block budget, evicting least recently used first.
 pub struct RetainedStore<P> {
     budget: usize,
     clock: u64,
@@ -77,10 +86,12 @@ impl<P> RetainedStore<P> {
         }
     }
 
+    /// The block budget; 0 means retention is off.
     pub fn budget(&self) -> usize {
         self.budget
     }
 
+    /// Number of chains currently retained.
     pub fn chains(&self) -> usize {
         self.chains.len()
     }

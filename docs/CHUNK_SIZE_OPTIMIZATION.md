@@ -1,5 +1,7 @@
 # Chunk Size Optimization Analysis
 
+> **Retired 2026-12-10 (ROADMAP H5).** `benchmark_chunk_sizes.rs` is not in the tree. The unticked boxes are not open work.
+
 ## Problem Statement
 
 Multi-chunk prefill requires choosing a `chunk_size` that balances:

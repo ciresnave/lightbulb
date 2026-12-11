@@ -27,6 +27,7 @@ pub enum FinishReason {
 }
 
 impl FinishReason {
+    /// The string used for `finish_reason` in OpenAI-style responses.
     pub fn as_str(&self) -> &'static str {
         match self {
             FinishReason::Stop => "stop",
@@ -40,9 +41,13 @@ impl FinishReason {
 /// guessed by the handler.
 #[derive(Debug)]
 pub struct CompletionResult {
+    /// The generated text.
     pub text: String,
+    /// Number of tokens in the prompt.
     pub prompt_tokens: usize,
+    /// Number of tokens generated.
     pub completion_tokens: usize,
+    /// Why generation stopped.
     pub finish_reason: FinishReason,
     /// One entry per generated token when the request asked for `logprobs`, else empty.
     pub logprobs: Vec<TokenLogprob>,
@@ -52,11 +57,14 @@ pub struct CompletionResult {
 /// penalties), with the `top` most probable alternatives, most probable first.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TokenLogprob {
+    /// The token, decoded on its own.
     pub token: String,
     /// Bytes this token adds to the decoded generated text (`0` for a token that only begins a multi-byte
     /// character, which the token completing it accounts for): `token` is decoded on its own and cannot say.
     pub text_len: usize,
+    /// The generated token's log-probability.
     pub logprob: f32,
+    /// The most probable tokens at this position with their log-probabilities.
     pub top: Vec<(String, f32)>,
 }
 
@@ -72,13 +80,17 @@ pub enum StreamItem {
     /// The log-probability entry of the token the NEXT `Token` item carries, sent first and only for a request
     /// that asked for logprobs (`SamplingExtras::logprobs`); a consumer that did not ask never sees one.
     Logprob(TokenLogprob),
+    /// The next piece of generated text.
     Token(String),
     /// `prompt_tokens`/`completion_tokens` are the runner's own counts, the
     /// same ones a complete-mode reply reports, so a streaming client can
     /// be given `usage` (`stream_options.include_usage`).
     Done {
+        /// Why generation stopped.
         finish_reason: FinishReason,
+        /// Number of tokens in the prompt.
         prompt_tokens: usize,
+        /// Number of tokens generated.
         completion_tokens: usize,
     },
 }
@@ -160,9 +172,13 @@ impl SamplingExtras {
 
 /// Job submitted to the model runner thread
 pub struct InferenceJob {
+    /// The request's identifier.
     pub id: String,
+    /// The prompt text to prefill, with any chat template already applied.
     pub prompt: String,
+    /// The most tokens to generate.
     pub max_new_tokens: usize,
+    /// Sampling temperature; `0` or less is greedy.
     pub temperature: f64,
     /// Per-request sampling seed (OpenAI `seed`). `Some` makes a temperature > 0 request reproducible: the
     /// same seed, prompt and sampling settings give the same tokens on the same build and device. `None` takes
@@ -294,6 +310,7 @@ pub type SharedQueueDepth = std::sync::Arc<std::sync::atomic::AtomicUsize>;
 pub struct QueueDepthGuard(SharedQueueDepth);
 
 impl QueueDepthGuard {
+    /// Count one more job in `counter` until the guard is dropped.
     pub fn new(counter: SharedQueueDepth) -> Self {
         counter.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         Self(counter)

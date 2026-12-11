@@ -44,10 +44,15 @@ use fuel_model_llama::{LlamaConfig, LlamaModel, LlamaWeights};
 /// directly (not `Option<LlamaEosToks>` wrapped again) since
 /// `LlamaFullConfig::eos_token_id` already carries that `Option`.
 pub struct LoadedQuantizedLlama {
+    /// The quantized model.
     pub model: fuel_transformers::models::lazy_quantized_llama::QuantizedLlama3Model,
+    /// The model's shape and hyperparameters.
     pub config: LlamaConfig,
+    /// Tokenizer for this checkpoint.
     pub tokenizer: tokenizers::Tokenizer,
+    /// End-of-sequence token or tokens; `None` when the checkpoint declares none.
     pub eos: Option<fuel_transformers::models::lazy_llama_full::LlamaEosToks>,
+    /// The device the weights were loaded onto.
     pub device: fuel::Device,
 }
 
@@ -69,8 +74,11 @@ impl LoadedQuantizedLlama {
 /// then discovers it cannot detokenize has converted a startup error into a
 /// per-request one.
 pub struct LoadedLlama {
+    /// The model.
     pub model: LlamaModel,
+    /// The model's shape and hyperparameters.
     pub config: LlamaConfig,
+    /// Tokenizer for this checkpoint.
     pub tokenizer: tokenizers::Tokenizer,
     /// `None` when `config.json` carries no `eos_token_id`. Generation then
     /// stops only on `max_new_tokens`, which is why the loader logs a warning.

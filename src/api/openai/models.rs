@@ -27,16 +27,22 @@ use crate::api::AppState;
 /// Model list response (OpenAI-compatible)
 #[derive(Debug, Clone, Serialize)]
 pub struct ModelListResponse {
+    /// Always `"list"` in OpenAI's schema.
     pub object: String,
+    /// The models.
     pub data: Vec<ModelInfo>,
 }
 
 /// Model information
 #[derive(Debug, Clone, Serialize)]
 pub struct ModelInfo {
+    /// Model name, as used in requests.
     pub id: String,
+    /// Always `"model"` in OpenAI's schema.
     pub object: String,
+    /// Creation time as a Unix timestamp.
     pub created: u64,
+    /// Owner label.
     pub owned_by: String,
     /// Not part of the OpenAI schema. Absent when the model's files cannot
     /// be read.

@@ -30,10 +30,15 @@ pub enum SelectionStrategy {
 /// Configuration for adaptive selection
 #[derive(Debug, Clone)]
 pub struct SelectionConfig {
+    /// How many of the qualifying providers to select.
     pub strategy: SelectionStrategy,
-    pub confidence_threshold: f32, // 0.0 to 1.0
+    /// Providers scoring below this (after any performance adjustment) are not selected. 0.0 to 1.0.
+    pub confidence_threshold: f32,
+    /// The most providers selected for one query, under every strategy.
     pub max_providers: usize,
+    /// Record each provider's results and lower the score of providers that fail or are slow.
     pub enable_performance_tracking: bool,
+    /// When a provider fails, try its fallback providers.
     pub enable_fallbacks: bool,
 }
 
@@ -52,14 +57,20 @@ impl Default for SelectionConfig {
 /// Provider performance metrics
 #[derive(Debug, Clone)]
 pub struct ProviderMetrics {
+    /// Calls recorded.
     pub total_calls: usize,
+    /// Calls that succeeded.
     pub successful_calls: usize,
+    /// Calls that failed.
     pub failed_calls: usize,
+    /// Moving average of call latency: each new call has weight 0.1.
     pub avg_latency_ms: f32,
+    /// `successful_calls / total_calls`; 1.0 before the first call.
     pub success_rate: f32,
 }
 
 impl ProviderMetrics {
+    /// Metrics for a provider that has not been called.
     pub fn new() -> Self {
         Self {
             total_calls: 0,
@@ -70,6 +81,7 @@ impl ProviderMetrics {
         }
     }
 
+    /// Record one call.
     pub fn update(&mut self, success: bool, latency_ms: f32) {
         self.total_calls += 1;
         if success {
@@ -91,9 +103,13 @@ impl ProviderMetrics {
 
 /// Provider with metadata
 pub struct RegisteredProvider {
+    /// The provider itself.
     pub provider: Arc<dyn ContextProvider>,
+    /// The provider's configuration; its `trigger_intents` limit which queries it sees.
     pub config: ProviderConfig,
+    /// Scores how well the provider suits a query.
     pub confidence_scorer: Box<dyn Fn(&AnalyzedQuery) -> f32 + Send + Sync>,
+    /// Ids of providers to try, in order, when this one fails.
     pub fallback_providers: Vec<String>,
 }
 
@@ -105,6 +121,7 @@ pub struct ProviderSelector {
 }
 
 impl ProviderSelector {
+    /// A selector with no providers registered.
     pub fn new(config: SelectionConfig) -> Self {
         Self {
             config,

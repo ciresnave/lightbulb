@@ -6,8 +6,10 @@
 /// quiet CPU run: asking for the GPU and measuring the CPU is the failure this type exists to prevent.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum EmbeddingDevice {
+    /// Run on the CPU.
     #[default]
     Cpu,
+    /// Run on the CUDA device with this index.
     Cuda(u32),
 }
 

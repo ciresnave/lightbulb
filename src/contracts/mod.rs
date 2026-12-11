@@ -143,20 +143,35 @@ impl OutputContractSpec {
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ContractOutput {
     /// A single choice from the allowed set.
-    EnumChoice { choice: String },
+    EnumChoice {
+        /// The chosen value.
+        choice: String,
+    },
 
     /// Tag → value(s) map parsed from `<TAG>…</TAG>` blocks.  Repeatable
     /// tags accumulate multiple values; all others store exactly one.
-    TaggedFields { tags: HashMap<String, Vec<String>> },
+    TaggedFields {
+        /// Values found, keyed by tag name.
+        tags: HashMap<String, Vec<String>>,
+    },
 
     /// The text extracted from a sentinel-delimited commit block.
-    CommitBlock { block_text: String },
+    CommitBlock {
+        /// Text between the sentinels.
+        block_text: String,
+    },
 
     /// The JSON value extracted from the model's text.
-    Json { value: serde_json::Value },
+    Json {
+        /// The parsed value.
+        value: serde_json::Value,
+    },
 
     /// Raw model text returned when every parse attempt failed.
-    Raw { text: String },
+    Raw {
+        /// The model's text, unchanged.
+        text: String,
+    },
 }
 
 /// Full result metadata returned alongside the completion response.

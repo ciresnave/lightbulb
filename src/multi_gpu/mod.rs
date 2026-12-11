@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
+/// Multi-GPU configuration: parallelism mode, load balancing and communication backend.
 pub mod config;
 mod parallelism;
 /// Multi-GPU inference support (M3.6)

@@ -26,6 +26,7 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{Mutex, OnceLock};
 
+/// The model-download routes: start a pull, and read a background pull's job.
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/v1/lightbulb/admin/models/pull", post(pull_model))

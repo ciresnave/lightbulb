@@ -9,7 +9,12 @@ use fuel::DType;
 #[derive(Debug, Clone)]
 pub enum WeightMemory {
     /// Unquantized weights (FP32, FP16, BF16)
-    Unquantized { dtype: DType, num_parameters: usize },
+    Unquantized {
+        /// Data type of the weights.
+        dtype: DType,
+        /// Total parameters.
+        num_parameters: usize,
+    },
 
     /// Quantized weights (AWQ, GPTQ, Marlin)
     Quantized {

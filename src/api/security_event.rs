@@ -41,8 +41,11 @@ pub fn just_crossed_threshold(count: i64, limit: i64) -> bool {
 pub enum SecurityEvent {
     /// A client IP exceeded `max_auth_attempts_per_minute_per_ip`.
     RepeatedAuthFailures {
+        /// Address the attempts came from.
         client_ip: IpAddr,
+        /// Attempts seen in the current window.
         count: i64,
+        /// Attempts allowed per window.
         limit: i64,
     },
 }
@@ -53,6 +56,7 @@ pub enum SecurityEvent {
 /// every request's handler/middleware stack) and are called from async
 /// code.
 pub trait SecuritySink: Send + Sync {
+    /// Handles one event.
     fn notify(&self, event: &SecurityEvent);
 }
 
@@ -85,6 +89,7 @@ impl SecuritySink for LogSink {
 /// environment variable only (a deployment secret; never from a contact
 /// file), threaded through `ApiConfig::security_alert_email`.
 pub struct EmailSink {
+    /// Address the alert is meant for. Nothing is sent to it yet.
     pub to: String,
 }
 

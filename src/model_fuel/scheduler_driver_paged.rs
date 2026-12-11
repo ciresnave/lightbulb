@@ -946,6 +946,78 @@ mod tests {
         );
     }
 
+    /// Greedy tokens per session from one driver run. Each entry is `(prompt, max_new, join)`:
+    /// the session is admitted after `join` steps have run. Results are in entry order.
+    fn ragged_tokens(sessions: &[(&[u32], usize, usize)]) -> Vec<Vec<u32>> {
+        let model = tiny_model(5);
+        let mut d = FuelPagedSchedulerDriver::new(
+            &model,
+            generous_budget(),
+            fuel::DType::F32,
+            &Device::cpu(),
+            PagedSchedulePolicy::AdmissionOrder,
+            8,
+            None,
+        )
+        .expect("tiny model must build");
+        let mut ids: Vec<Option<SessionId>> = vec![None; sessions.len()];
+        let mut by_id: HashMap<SessionId, Vec<u32>> = HashMap::new();
+        let mut steps = 0;
+        while ids.iter().any(Option::is_none) || d.has_active_sessions() {
+            for (slot, &(prompt, max_new, join)) in ids.iter_mut().zip(sessions) {
+                if slot.is_none() && join <= steps {
+                    *slot = Some(
+                        d.try_admit(prompt, max_new, 0.0, None, Default::default())
+                            .expect("generous budget admits"),
+                    );
+                }
+            }
+            for (id, tok) in d.step().expect("step must not error") {
+                by_id.entry(id).or_default().push(tok);
+            }
+            steps += 1;
+        }
+        ids.into_iter()
+            .map(|id| {
+                by_id
+                    .remove(&id.expect("every session was admitted"))
+                    .unwrap_or_default()
+            })
+            .collect()
+    }
+
+    /// Ragged batches (ROADMAP C2): prompts on both sides of the 16-slot KV block boundary, a
+    /// different token budget each, and one session joining after the others have started. Every
+    /// session emits what it emits alone, so a neighbour's length, finishing or arrival changes
+    /// nothing.
+    #[test]
+    fn ragged_sessions_emit_what_they_emit_alone() {
+        let prompts: Vec<Vec<u32>> = [1usize, 15, 16, 17, 40]
+            .iter()
+            .map(|&n| (0..n).map(|i| ((i * 7 + n) % 16) as u32).collect())
+            .collect();
+        let sessions: [(&[u32], usize, usize); 5] = [
+            (&prompts[0], 20, 0),
+            (&prompts[1], 3, 0),
+            (&prompts[2], 12, 0),
+            (&prompts[3], 7, 0),
+            (&prompts[4], 9, 5),
+        ];
+
+        let together = ragged_tokens(&sessions);
+        for (i, &(prompt, max_new, _)) in sessions.iter().enumerate() {
+            let alone = ragged_tokens(&[(prompt, max_new, 0)]).remove(0);
+            assert_eq!(alone.len(), max_new, "session {i} must generate its budget");
+            assert_eq!(together[i], alone, "session {i} (prompt {})", prompt.len());
+        }
+        // Control: the equalities mean something only if different prompts get different answers.
+        assert_ne!(
+            together[0][..3],
+            together[1][..3],
+            "different prompts produced one answer: the equalities above would be vacuous"
+        );
+    }
+
     #[test]
     fn two_concurrent_sessions_each_emit_their_own_tokens_under_batching() {
         let model = tiny_model(5);

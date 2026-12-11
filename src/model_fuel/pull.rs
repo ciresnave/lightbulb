@@ -14,7 +14,9 @@ use std::path::{Component, Path, PathBuf};
 /// `repo[:quant]`, as typed (`Qwen/Qwen3-0.6B-GGUF:Q8_0`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PullSpec {
+    /// Hub repository, as `owner/name`.
     pub repo: String,
+    /// Quantization to pick, when one was given.
     pub quant: Option<String>,
 }
 
@@ -37,7 +39,9 @@ pub fn parse_spec(spec: &str) -> Result<PullSpec> {
 /// A listed file reduced to what the choice needs (the Hub's own type is not constructible outside its crate).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ListedFile {
+    /// Path of the file within the repository.
     pub path: String,
+    /// Size in bytes.
     pub size: u64,
 }
 
@@ -51,6 +55,7 @@ pub struct Unit {
 }
 
 impl Unit {
+    /// Combined size of the unit's files.
     pub fn total_bytes(&self) -> u64 {
         self.files.iter().map(|f| f.size).sum()
     }
@@ -216,7 +221,9 @@ impl std::error::Error for Selection {}
 /// The models directory's disk cannot hold what is still to be downloaded. Raised before any byte is fetched.
 #[derive(Debug)]
 pub struct InsufficientSpace {
+    /// Bytes still to download.
     pub needed: u64,
+    /// Bytes free on the disk.
     pub free: u64,
 }
 

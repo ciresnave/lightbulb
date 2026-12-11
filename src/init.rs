@@ -254,11 +254,17 @@ impl SystemConfig {
 /// Memory statistics for current configuration
 #[derive(Debug, Clone)]
 pub struct MemoryStats {
+    /// Memory for the model weights, in GB.
     pub model_weights_gb: f64,
+    /// KV cache for one slot, in MB.
     pub kv_cache_per_slot_mb: f64,
+    /// KV cache for all slots, in GB.
     pub total_kv_cache_gb: f64,
+    /// Estimated total memory use, in GB.
     pub total_memory_gb: f64,
+    /// Memory available, in GB.
     pub available_memory_gb: f64,
+    /// Total use as a percentage of available memory.
     pub utilization_percent: f64,
 }
 

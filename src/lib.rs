@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
+//! Lightbulb, an LLM inference server built on the Fuel tensor library.
+
 // Doc-link lints live HERE, as crate-level attributes, NOT in RUSTDOCFLAGS.
 //
 // `RUSTDOCFLAGS=-D rustdoc::broken_intra_doc_links` applies to EVERY rustdoc
@@ -12,9 +14,13 @@
 // so a plain `cargo doc` enforces it for anyone, rather than only for whoever
 // remembers the environment variable.
 #![deny(rustdoc::broken_intra_doc_links, rustdoc::private_intra_doc_links)]
+// Every public item has a doc comment (ROADMAP G5). A warning here, not a deny, so work in progress still
+// builds; the clippy gate rejects it in CI because the baseline holds no `missing_docs`.
+#![warn(missing_docs)]
 
 pub mod api;
-pub mod backend; // Hardware-specific backends (CUDA, ROCm, etc.)
+/// Hardware-specific backends (CUDA, ROCm, etc.).
+pub mod backend;
 pub mod cache;
 pub mod contracts; // Output Contracts — structured responses from small/weak LLMs
 pub mod engine;
@@ -25,7 +31,8 @@ pub mod kernels;
 pub mod logging; // Shared tracing-subscriber init (plain vs JSON) for every binary
 pub mod memory; // Unified memory estimation for models and caches
 pub mod model_fuel; // The Fuel-backed tensor core -- the only serving path since candlelight's removal (2026-10-22)
-pub mod multi_gpu; // Multi-GPU inference support (M3.6)
+/// Multi-GPU configuration and topology.
+pub mod multi_gpu;
 pub mod pruning; // Model pruning utilities (M5)
 pub mod quantization; // GGUF quantization utilities
 pub mod sampling;

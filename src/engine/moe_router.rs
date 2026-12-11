@@ -77,8 +77,11 @@ pub enum RoutingPolicy {
     /// Drop tokens that exceed expert capacity (Switch-style)
     TokenDrop,
 
-    /// Expand expert capacity by a factor m (capacity-aware)
-    ExpandedDrop { expansion_factor: u32 },
+    /// Like `TokenDrop`, with extra room on each expert
+    ExpandedDrop {
+        /// Number of tokens added to each expert's capacity (added, not multiplied).
+        expansion_factor: u32,
+    },
 
     /// No dropping - reroute overflow to next best expert
     Reroute,
@@ -251,15 +254,24 @@ pub struct RoutingStats {
 /// Errors that can occur during routing
 #[derive(Debug, Error)]
 pub enum RoutingError {
+    /// The logits do not have one column per expert.
     #[error("Invalid logits shape: expected {expected}, got {actual}")]
-    InvalidShape { expected: String, actual: String },
+    InvalidShape {
+        /// Shape the router needed.
+        expected: String,
+        /// Shape it was given.
+        actual: String,
+    },
 
+    /// An expert ID is not below the number of experts.
     #[error("Expert ID {0} out of range (max: {1})")]
     ExpertOutOfRange(ExpertId, usize),
 
+    /// `top_k` is zero or larger than the number of experts.
     #[error("Top-K value {0} must be > 0 and <= num_experts")]
     InvalidTopK(usize),
 
+    /// The capacity factor is not positive.
     #[error("Invalid capacity factor {0}, must be > 0")]
     InvalidCapacityFactor(f32),
 }

@@ -13,7 +13,9 @@
 //! `docs/FUEL-GAPS-FROM-CANDLE-REMOVAL.md`.
 
 pub mod cache_span;
+/// The eviction-policy trait, a recency policy and weighted voting between policies.
 pub mod eviction_policy;
+/// Eviction by cumulative attention score (H2O).
 pub mod h2o_policy;
 pub mod prefix_cache;
 pub mod segmented_cache_config;

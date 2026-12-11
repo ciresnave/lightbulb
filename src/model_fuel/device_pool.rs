@@ -27,14 +27,18 @@ use anyhow::Result;
 /// Bytes the pool holds, in use and reserved.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PoolBytes {
+    /// Bytes in use.
     pub used: u64,
+    /// Bytes the pool holds from the device.
     pub reserved: u64,
 }
 
 /// What a release did.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Released {
+    /// The pool before the release.
     pub before: PoolBytes,
+    /// The pool after the release.
     pub after: PoolBytes,
 }
 

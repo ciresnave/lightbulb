@@ -149,7 +149,7 @@ pub(super) async fn create_chat_completion_honouring_tool_choice(
 }
 
 /// The most choices one chat request may ask for. Each is a full generation.
-pub(super) const MAX_CHAT_N: usize = 8;
+pub(crate) const MAX_CHAT_N: usize = 8;
 
 /// `n` for `/v1/chat/completions`: `1..=MAX_CHAT_N`, and only `1` with
 /// `stream: true` (interleaved per-choice deltas are not implemented).

@@ -1,5 +1,7 @@
 # Dynamic Name Mapping Integration: Model Loading
 
+> **Retired 2026-12-10 (ROADMAP H7).** Plans changes to `src/model/loader.rs`, which was removed; the loaders are now in `src/model_fuel/`. The unticked boxes are not open work.
+
 **Status**: PLANNED  
 **Priority**: HIGH  
 **Dependencies**: `name_mapping` module (M3.7 COMPLETE)  

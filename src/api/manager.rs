@@ -104,6 +104,7 @@ pub struct Lease {
 }
 
 impl Lease {
+    /// Name of the model this lease holds.
     pub fn model(&self) -> &str {
         &self.name
     }
@@ -131,6 +132,8 @@ pub struct ModelManager {
 }
 
 impl ModelManager {
+    /// A manager that loads into `registry` using `loader`. `free` reports the memory available, and
+    /// `unload_wait` is how long an unload may take.
     pub fn new(
         registry: ModelRegistry,
         loader: Arc<dyn ModelLoader>,

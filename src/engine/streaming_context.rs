@@ -77,6 +77,7 @@ pub struct ContextStream {
 }
 
 impl ContextStream {
+    /// A stream with no providers, not yet started.
     pub fn new(config: StreamConfig) -> Self {
         Self {
             config,
@@ -181,6 +182,7 @@ pub struct CodeCompletionStreamProvider {
 }
 
 impl CodeCompletionStreamProvider {
+    /// A provider identified by `id`.
     pub fn new(id: String) -> Self {
         Self {
             id,
@@ -249,6 +251,7 @@ pub struct WebSearchStreamProvider {
 }
 
 impl WebSearchStreamProvider {
+    /// A provider identified by `id`.
     pub fn new(id: String) -> Self {
         Self {
             id,

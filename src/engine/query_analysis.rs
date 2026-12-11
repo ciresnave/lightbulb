@@ -42,15 +42,22 @@ use thiserror::Error;
 /// Errors that can occur during query analysis
 #[derive(Debug, Error)]
 pub enum QueryAnalysisError {
+    /// The query was empty or only whitespace.
     #[error("Empty query")]
     EmptyQuery,
 
+    /// The query exceeded the analyzer's limit; holds its length and the
+    /// limit, both in bytes.
     #[error("Query too long: {0} characters (max {1})")]
     QueryTooLong(usize, usize),
 
+    /// A constraint could not be parsed. The analyzer does not currently
+    /// return this.
     #[error("Failed to parse constraint: {0}")]
     ConstraintParseError(String),
 
+    /// Sub-queries depend on each other in a cycle. The analyzer does not
+    /// currently return this.
     #[error("Circular dependency in sub-queries: {0}")]
     CircularDependency(String),
 }
@@ -180,14 +187,23 @@ pub enum ConstraintType {
 /// Comparison operators for constraints
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ComparisonOperator {
+    /// Equal to the value.
     Equal,
+    /// Not equal to the value.
     NotEqual,
+    /// Strictly greater than the value.
     GreaterThan,
+    /// Strictly less than the value.
     LessThan,
+    /// Greater than or equal to the value.
     GreaterOrEqual,
+    /// Less than or equal to the value.
     LessOrEqual,
+    /// Within a range.
     Between,
+    /// One of a set of values.
     In,
+    /// None of a set of values.
     NotIn,
 }
 
