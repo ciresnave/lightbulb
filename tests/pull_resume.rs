@@ -46,7 +46,7 @@ fn source() -> Arc<Vec<u8>> {
 }
 
 fn sha(b: &[u8]) -> String {
-    format!("{:x}", Sha256::digest(b))
+    hex::encode(Sha256::digest(b))
 }
 
 type Ctx = (

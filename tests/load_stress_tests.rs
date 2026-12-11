@@ -563,7 +563,7 @@ impl MemoryLeakDetector {
     fn get_current_memory_usage() -> Result<usize> {
         use sysinfo::{ProcessesToUpdate, System, get_current_pid};
         let pid = get_current_pid().map_err(|e| anyhow::anyhow!("current pid: {e}"))?;
-        let mut sys = System::new();
+        let mut sys = System::new().map_err(|e| anyhow::anyhow!("sysinfo: {e}"))?;
         sys.refresh_processes(ProcessesToUpdate::Some(&[pid]), true);
         let bytes = sys
             .process(pid)

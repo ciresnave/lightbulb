@@ -251,9 +251,8 @@ pub fn available_space(path: &Path) -> Option<u64> {
     // Windows canonicalisation adds a verbatim prefix, which no mount point carries.
     let text = full.to_string_lossy();
     let plain = PathBuf::from(text.strip_prefix(VERBATIM_PREFIX).unwrap_or(&text));
-    let disks = sysinfo::Disks::new_with_refreshed_list();
+    let disks = sysinfo::Disks::new_with_refreshed_list().ok()?;
     disks
-        .list()
         .iter()
         .filter(|d| plain.starts_with(d.mount_point()))
         .max_by_key(|d| d.mount_point().as_os_str().len())
@@ -432,7 +431,7 @@ pub(crate) mod tests {
         use std::io::{Read, Write};
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
-        let oid = format!("{:x}", Sha256::digest(claimed));
+        let oid = hex::encode(Sha256::digest(claimed));
         let handle = std::thread::spawn(move || {
             for stream in listener.incoming().take(12) {
                 let mut s = stream.unwrap();

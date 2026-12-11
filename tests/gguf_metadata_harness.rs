@@ -81,7 +81,7 @@ const SCHEMA: &str = "gguf-metadata-dump/v1";
 fn digest_of(s: &str) -> J {
     let mut h = Sha256::new();
     h.update(s.as_bytes());
-    json!({ "len": s.len(), "sha256": format!("{:x}", h.finalize()) })
+    json!({ "len": s.len(), "sha256": hex::encode(h.finalize()) })
 }
 
 fn corpus_files(root: &Path) -> Vec<PathBuf> {

@@ -202,7 +202,7 @@ async fn run(mut args: Args) -> anyhow::Result<()> {
     match args.command.take() {
         Some(Command::List) => {
             // A server started with --no-auth needs no key, so `list` does not insist.
-            let rows = fetch_models(&reqwest::Client::new(), &args.url, key.as_deref()).await?;
+            let rows = fetch_models(&http_client(), &args.url, key.as_deref()).await?;
             print!("{}", format_models(&rows));
             Ok(())
         }
@@ -215,6 +215,17 @@ async fn run(mut args: Args) -> anyhow::Result<()> {
         }
         None => chat(args, key).await,
     }
+}
+
+/// A new HTTP client, with `ring` installed as the process's TLS provider.
+///
+/// `reqwest` is built without a provider of its own, so that `aws-lc-rs` stays
+/// out of the dependency tree; building a client with none installed panics.
+#[allow(deprecated)] // the replacement is `aws-lc-rs`, which this build keeps out on purpose
+fn http_client() -> reqwest::Client {
+    // `Err` only means a provider is already installed.
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    reqwest::Client::new()
 }
 
 async fn fetch_models(
@@ -275,7 +286,7 @@ async fn chat(args: Args, key: Option<String>) -> anyhow::Result<()> {
     );
     println!();
 
-    let client = reqwest::Client::new();
+    let client = http_client();
     let mut conversation: Vec<Message> = Vec::new();
 
     // Add system message if provided
@@ -539,9 +550,7 @@ mod tests {
             }),
         );
         let base = spawn_server(router).await;
-        let rows = fetch_models(&reqwest::Client::new(), &base, None)
-            .await
-            .unwrap();
+        let rows = fetch_models(&http_client(), &base, None).await.unwrap();
         assert_eq!(
             format_models(&rows),
             "* a.gguf          2.0 MiB\n  long-name.gguf\n  legacy.gguf\n(* = loaded in memory)\n"
@@ -555,7 +564,7 @@ mod tests {
             axum::routing::get(|| async { (axum::http::StatusCode::UNAUTHORIZED, "no key") }),
         );
         let base = spawn_server(router).await;
-        let err = fetch_models(&reqwest::Client::new(), &base, None)
+        let err = fetch_models(&http_client(), &base, None)
             .await
             .unwrap_err()
             .to_string();
@@ -589,7 +598,7 @@ mod tests {
             }),
         );
         let base_url = spawn_server(router).await;
-        let client = reqwest::Client::new();
+        let client = http_client();
 
         let (content, usage) = non_stream_chat(&client, &base_url, "test-key", &sample_request())
             .await
@@ -619,7 +628,7 @@ mod tests {
             }),
         );
         let base_url = spawn_server(router).await;
-        let client = reqwest::Client::new();
+        let client = http_client();
 
         let err = non_stream_chat(&client, &base_url, "test-key", &sample_request())
             .await
@@ -654,7 +663,7 @@ mod tests {
             }),
         );
         let base_url = spawn_server(router).await;
-        let client = reqwest::Client::new();
+        let client = http_client();
 
         let content = stream_chat(&client, &base_url, "test-key", &sample_request())
             .await
@@ -677,7 +686,7 @@ mod tests {
             }),
         );
         let base_url = spawn_server(router).await;
-        let client = reqwest::Client::new();
+        let client = http_client();
 
         let err = stream_chat(&client, &base_url, "test-key", &sample_request())
             .await

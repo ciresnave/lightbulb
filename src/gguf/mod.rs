@@ -643,10 +643,12 @@ impl Content {
         // different mechanism reaching a similar-looking result.
         let replace_space = Replace::new(" ", "\u{2581}")
             .map_err(|e| anyhow::anyhow!("building the space normalizer: {e}"))?;
-        tokenizer.with_normalizer(Some(NormalizerSequence::new(vec![
-            Prepend::new("\u{2581}".to_string()).into(),
-            replace_space.into(),
-        ])));
+        tokenizer
+            .with_normalizer(Some(NormalizerSequence::new(vec![
+                Prepend::new("\u{2581}".to_string()).into(),
+                replace_space.into(),
+            ])))
+            .map_err(|e| anyhow::anyhow!("setting the GGUF tokenizer normalizer: {e}"))?;
         tokenizer.with_pre_tokenizer(None::<tokenizers::pre_tokenizers::PreTokenizerWrapper>);
 
         let replace_back = Replace::new("\u{2581}", " ")
@@ -670,7 +672,9 @@ impl Content {
             .map(|t| AddedToken::from(t.clone(), true))
             .collect();
         if !specials.is_empty() {
-            tokenizer.add_special_tokens(&specials);
+            tokenizer
+                .add_special_tokens(specials)
+                .map_err(|e| anyhow::anyhow!("registering the GGUF special tokens: {e}"))?;
         }
 
         // `tokenizer.ggml.add_bos_token` is a real per-model field and it
@@ -799,7 +803,9 @@ impl Content {
                     "the recorded normalizer for tokenizer.ggml.pre={pre:?} is not valid JSON: {e}"
                 )
             })?;
-        tokenizer.with_normalizer(normalizer);
+        tokenizer
+            .with_normalizer(normalizer)
+            .map_err(|e| anyhow::anyhow!("setting the GGUF tokenizer normalizer: {e}"))?;
         let pre_tokenizer: tokenizers::pre_tokenizers::PreTokenizerWrapper = serde_json::from_str(
             pre_json,
         )
@@ -850,7 +856,9 @@ impl Content {
             }
         }
         if !specials.is_empty() {
-            tokenizer.add_special_tokens(&specials);
+            tokenizer
+                .add_special_tokens(specials)
+                .map_err(|e| anyhow::anyhow!("registering the GGUF special tokens: {e}"))?;
         }
 
         Ok(tokenizer)
@@ -952,7 +960,7 @@ impl Content {
             h.update((t.len() as u64).to_le_bytes());
             h.update(t.as_bytes());
         }
-        format!("{:x}", h.finalize())
+        hex::encode(h.finalize())
     }
 
     /// Vocabularies whose derived merges have been checked against an ORACLE.
