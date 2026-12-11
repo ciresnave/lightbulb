@@ -221,6 +221,7 @@ async fn run(mut args: Args) -> anyhow::Result<()> {
 ///
 /// `reqwest` is built without a provider of its own, so that `aws-lc-rs` stays
 /// out of the dependency tree; building a client with none installed panics.
+#[allow(deprecated)] // the replacement is `aws-lc-rs`, which this build keeps out on purpose
 fn http_client() -> reqwest::Client {
     // `Err` only means a provider is already installed.
     let _ = rustls::crypto::ring::default_provider().install_default();
