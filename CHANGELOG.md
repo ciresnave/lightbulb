@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.39.1 — Cargo.lock refreshed to the latest compatible releases
+
+`cargo update` on the lockfile: transitive crates move to their newest releases within their declared ranges. Nothing in `Cargo.toml` changes, so the public API and the minimum Rust version are untouched. Six crates stay one release behind so the PR stays under the diff limit: `windows-registry` 0.6.1, `zune-core` 0.5.1, `ahash` 0.8.12, `email_address` 0.2.9, `simd_cesu8` 1.2.0 and `ipnet` 2.12.0. rustls 0.23.49 deprecates `ClientConfig::builder`, `ServerConfig::builder` and `rustls::crypto::ring::default_provider`, so the clippy `deprecated` ceiling goes from 4 to 10; moving those call sites to `builder_with_provider` is a separate change. `docs/THIRD_PARTY_LICENSES.tsv` is regenerated. Verified with the full pre-PR gate list.
+
 ## 0.39.0 — **BREAKING**: direct dependencies moved to their latest major releases
 
 Moved to the latest release: base64 0.23, httpant-client 0.9, jsonschema 0.65, kiss-ops-vocab and kiss-ref-core 0.7,
