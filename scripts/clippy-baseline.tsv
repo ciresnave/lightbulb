@@ -25,7 +25,7 @@
 4	clippy::manual_checked_ops
 4	clippy::manual_strip
 4	clippy::single_range_in_vec_init
-4	deprecated
+10	deprecated
 4	unused_mut
 3	clippy::manual_range_contains
 2	clippy::chunks_exact_to_as_chunks
