@@ -23,7 +23,7 @@ use axum::{
 use crate::api::AppState;
 
 /// Every reserved route, with the method it will use when implemented.
-const RESERVED: &[(&str, bool)] = &[
+pub(super) const RESERVED: &[(&str, bool)] = &[
     // (path, is_post)
     ("/v1/lightbulb/knowledge/query", true),
     ("/v1/lightbulb/knowledge/add", true),
