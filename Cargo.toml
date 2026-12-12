@@ -5,7 +5,7 @@
     license     = "MIT OR Apache-2.0"
     name        = "lightbulb"
     repository  = "https://github.com/ciresnave/lightbulb"
-    version     = "0.39.3"
+    version     = "0.40.0"
 
 [features]
     # CUDA, via Fuel only. Was `["candlelight/cuda", "fuel/cuda"]`; candlelight
@@ -38,6 +38,8 @@
     # JSON Schema validation for `response_format: json_schema` (A5).
     jsonschema         = { version = "0.65", default-features = false }
     memmap2            = "0.9"
+    mlmf-core          = "0.12.3"
+    mlmf-ggml          = "0.12.3"
     mlmf-gguf          = "0.12.3"
     mlmf-source-hub    = "0.12.3"
     mlmf-hf-layout     = "0.12.3"

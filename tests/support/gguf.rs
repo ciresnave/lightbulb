@@ -109,7 +109,7 @@ pub fn gguf_bytes_with_tensor(kvs: &[(&str, Kv)], name: &str, dtype: u32) -> Vec
     body.extend_from_slice(&(name.len() as u64).to_le_bytes());
     body.extend_from_slice(name.as_bytes());
     body.extend_from_slice(&1u32.to_le_bytes()); // n_dims
-    body.extend_from_slice(&1u64.to_le_bytes()); // dims[0]
+    body.extend_from_slice(&256u64.to_le_bytes()); // dims[0]: whole blocks of every quantized type
     body.extend_from_slice(&dtype.to_le_bytes());
     body.extend_from_slice(&0u64.to_le_bytes()); // offset
     body

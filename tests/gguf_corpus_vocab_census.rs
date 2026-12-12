@@ -36,6 +36,8 @@
 //! correction stayed scoped to the tool that made it, so each residue looked like
 //! the irreducible truth.
 //!
+//! GGUF v1 is no longer read by this crate, so that file is outside what the library can reach.
+//!
 //! The 19 was re-measured over the whole population with a reader handling v1 and
 //! v2/v3, NOT derived by adding the known exclusions back. Two lanes independently
 //! said 18 by adding back only what their own tool had missed; nobody counted the
@@ -329,7 +331,7 @@ fn report(files: usize, c: &Census) {
             "\n  Content::read could not open these (A FACT ABOUT US). Their KV headers\n  \
              were read directly and they DO carry vocabularies -- the three SmolLM2\n  \
              quantizations share the other six's digest exactly, and tinyllamas carries\n  \
-             a 512-token one reachable only with GGUF v1 field widths. They are excluded\n  \
+             a 512-token one in a GGUF v1 file, which this crate refuses. They are excluded\n  \
              from the count above because this test gates what the LIBRARY can reach,\n  \
              not what the corpus holds:"
         );

@@ -3642,7 +3642,7 @@ dependencies = [
 
 [[package]]
 name = "lightbulb"
-version = "0.39.3"
+version = "0.40.0"
 dependencies = [
  "ahash",
  "anyhow",
@@ -3682,6 +3682,8 @@ dependencies = [
  "metrics-exporter-prometheus",
  "minijinja",
  "minijinja-contrib",
+ "mlmf-core",
+ "mlmf-ggml",
  "mlmf-gguf",
  "mlmf-hf-layout",
  "mlmf-source-hub",

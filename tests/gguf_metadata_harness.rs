@@ -45,10 +45,8 @@
 //! without fetching either body.
 //!
 //! ⚠️ **An unreadable file is recorded, not skipped.** This reader cannot open
-//! **four** files in the local corpus — three because `Content::read` parses
-//! tensor infos eagerly and dies on an unknown quantization dtype before reaching
-//! a KV block that sits ahead of any tensor, and one because it is GGUF v1.
-//! (It was five until #51 accepted v2 and reached `ggml-vocab-aquila.gguf`.)
+//! the local corpus's GGUF v1 file, which this crate refuses by version. (Unknown
+//! quantization dtypes and GGUF v2 also used to make files unreadable.)
 //! Dropping those rows would hide the single largest difference between the two
 //! implementations. `status: "unreadable"` with its reason is a claim about THIS
 //! reader, and the comparator treats a status difference as a first-class
