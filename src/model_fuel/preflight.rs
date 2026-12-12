@@ -335,12 +335,14 @@ pub(crate) fn listed_total_bytes(
     location: DeviceLocation,
     infos: &[super::device::DeviceInfo],
 ) -> Option<u64> {
-    let DeviceLocation::Cuda { gpu_id } = location else {
-        return None;
+    let (backend, gpu_id) = match location {
+        DeviceLocation::Cuda { gpu_id } => ("cuda", gpu_id),
+        DeviceLocation::Vulkan { gpu_id } => ("vulkan", gpu_id),
+        _ => return None,
     };
     infos
         .iter()
-        .find(|d| d.backend == "cuda" && u64::from(d.index) == gpu_id as u64)
+        .find(|d| d.backend == backend && u64::from(d.index) == gpu_id as u64)
         .map(|d| d.total_bytes)
         .filter(|t| *t > 0)
 }
@@ -914,6 +916,18 @@ mod tests {
         assert_eq!(at(0), Some(8_192 << 20));
         assert_eq!(at(2), None, "a device the list does not name");
         assert_eq!(listed_total_bytes(DeviceLocation::Cpu, &infos), None);
+        // The ordinals of the two backends are separate lists.
+        let mut vk = listed(0, 16_384);
+        vk.backend = "vulkan".into();
+        let mixed = [listed(0, 8_192), vk];
+        assert_eq!(
+            listed_total_bytes(DeviceLocation::Vulkan { gpu_id: 0 }, &mixed),
+            Some(16_384 << 20)
+        );
+        assert_eq!(
+            listed_total_bytes(DeviceLocation::Cuda { gpu_id: 0 }, &mixed),
+            Some(8_192 << 20)
+        );
         let unknown = [listed(0, 0)];
         assert_eq!(
             listed_total_bytes(DeviceLocation::Cuda { gpu_id: 0 }, &unknown),

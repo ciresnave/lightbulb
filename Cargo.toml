@@ -21,8 +21,9 @@
     # name it; collapse into `cuda` in a later cleanup if nothing still
     # distinguishes them.
     fuel-cuda = ["fuel/cuda", "fuel-model-llama/cuda", "dep:fuel-cuda-backend", "dep:baracuda-driver", "dep:fuel-hardware", "fuel-hardware/cuda"]
-    # Vulkan, via Fuel.
-    vulkan = ["fuel/vulkan"]
+    # Vulkan, via Fuel: the serving device can be a Vulkan one, but only when
+    # `LIGHTBULB_DEVICE` asks for it (`model_fuel::device`).
+    vulkan = ["fuel/vulkan", "fuel-model-llama/vulkan", "dep:fuel-vulkan-backend", "dep:fuel-hardware", "fuel-hardware/vulkan"]
     # Was the opt-in flag selecting Fuel over candlelight as the serving path.
     # candlelight is gone, so this is a no-op kept for callers that still pass
     # it (CI's `gates` job among them) until they're updated to stop.
@@ -218,6 +219,7 @@
     # every `cargo test` including CPU-only ones. Optional + feature-activated
     # keeps default builds free of it entirely.
     fuel-cuda-backend = { version = "0.89.6", optional = true }
+    fuel-vulkan-backend = { version = "0.89.6", optional = true }
     # The GPU probe `vram_return_probe` calls `MemoryPool::trim_to` on the driver's
     # default pool (F2 P2 measurement). Same version Fuel's CUDA backend resolves.
     baracuda-driver = { version = "0.1.0-alpha.148", optional = true }

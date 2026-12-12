@@ -47,7 +47,7 @@ device selectors refuse to start.
 | `LIGHTBULB_EMBEDDING_DEVICE` | `cpu` | Device for `/v1/embeddings` models: `cpu`, `cuda` (card 0) or `cuda:<n>`. Needs a `fuel-cuda` build; an unavailable device stops startup (or gives HTTP 500 naming it), never a silent CPU run. `vulkan` is refused by name (not built in). |
 | `LIGHTBULB_PREFIX_RETENTION_BLOCKS` | `0` (off) | Blocks of KV a finished prompt's prefix may keep pinned so the next request with the same prefix splices it instead of prefilling (the common chat case: a shared system prompt). Needs `LIGHTBULB_PREFIX_SHARING` on (a count without it, or a non-number, stops startup). Bounded and LRU; evicted first, deepest block first, when a live request needs the space. Off until a measurement shows a win (`docs/PREFIX-CACHE-DESIGN.md`, slice 5: no TTFT or GPU number exists yet). A request that finishes in its prefill step is never retained. |
 | `LIGHTBULB_ALLOW_OVERSIZE_MODEL` | off | Same flag syntax. Lets a model load on a GPU whose preflight says it will not fit. CPU never refuses. |
-| `LIGHTBULB_DEVICE` | `auto` | `auto`, `cpu`, `cuda:<n>`, `vulkan:<n>`, or a case-insensitive substring of a device name. A failed explicit selector refuses to load. |
+| `LIGHTBULB_DEVICE` | `auto` | `auto`, `cpu`, `cuda:<n>`, `vulkan:<n>`, or a case-insensitive substring of a device name. A failed explicit selector refuses to load. CUDA needs the `fuel-cuda` feature and Vulkan the `vulkan` feature; `auto` never chooses Vulkan. With Fuel 0.89.6 a Vulkan device is refused at load: no model serves on it yet. |
 | `LIGHTBULB_CUDA_DEVICE_INDEX` | unset | Legacy: `n` means `LIGHTBULB_DEVICE=cuda:n`. Must be a whole number; setting both variables is an error. |
 
 ## Memory budget (scheduler and preflight)
