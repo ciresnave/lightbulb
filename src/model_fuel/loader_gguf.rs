@@ -109,6 +109,26 @@ pub(crate) fn bos_eos_from_metadata(
         })
         .map(LlamaEosToks::Single);
 
+    // Laguna ends a turn with a second id, `eot_token_id`, as well as EOS. No
+    // Laguna loader exists yet (ROADMAP I1); this is what it will read.
+    let is_laguna = matches!(
+        content.metadata().get("general.architecture"),
+        Some(Value::String(s)) if s == "laguna"
+    );
+    let eot = content
+        .metadata()
+        .get("tokenizer.ggml.eot_token_id")
+        .and_then(|v| match v {
+            Value::U32(id) if is_laguna => Some(*id),
+            _ => None,
+        });
+    let eos_token_id = match (eos_token_id, eot) {
+        (Some(LlamaEosToks::Single(eos)), Some(eot)) if eos != eot => {
+            Some(LlamaEosToks::Multiple(vec![eos, eot]))
+        }
+        (eos, _) => eos,
+    };
+
     (bos_token_id, eos_token_id)
 }
 
@@ -165,6 +185,29 @@ pub fn load_quantized_llama_gguf(path: &Path) -> Result<LoadedQuantizedLlama> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_laguna_adds_eot_to_its_eos_ids() {
+        use crate::gguf::synthetic_gguf_writer::{Kv, gguf_bytes};
+        let eos_of = |arch: &'static str| {
+            let dir = tempfile::tempdir().expect("tempdir");
+            let p = dir.path().join("t.gguf");
+            let kvs = [
+                ("general.architecture", Kv::Str(arch)),
+                ("tokenizer.ggml.eos_token_id", Kv::U32(2)),
+                ("tokenizer.ggml.eot_token_id", Kv::U32(24)),
+            ];
+            std::fs::write(&p, gguf_bytes(&kvs, 0)).expect("write");
+            let content = crate::gguf::Content::read(&p).expect("read");
+            match bos_eos_from_metadata(&content).1 {
+                Some(LlamaEosToks::Single(id)) => vec![id],
+                Some(LlamaEosToks::Multiple(ids)) => ids,
+                None => vec![],
+            }
+        };
+        assert_eq!(eos_of("laguna"), [2, 24]);
+        assert_eq!(eos_of("qwen3"), [2]);
+    }
 
     /// Same convention as `tests/gguf_serving_e2e.rs`'s `gguf_path()`:
     /// `LIGHTBULB_GGUF` env override, else the local corpus location this was

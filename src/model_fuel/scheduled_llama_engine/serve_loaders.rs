@@ -25,6 +25,15 @@ pub(super) fn serve_gguf(
         Ok(GgufArchitecture::Qwen35) => {
             load_failed(model_path, qwen35_unserved(content.metadata()), rx)
         }
+        Ok(GgufArchitecture::Laguna) => load_failed(
+            model_path,
+            anyhow::anyhow!(
+                "this GGUF declares `general.architecture = \"laguna\"`, which lightbulb does \
+                 not yet serve: Fuel has the Laguna model and GGUF loader but no paged decoder \
+                 for it (ROADMAP I1). Supported: `llama`, `qwen3`."
+            ),
+            rx,
+        ),
         Err(e) => load_failed(model_path, e, rx),
     }
 }

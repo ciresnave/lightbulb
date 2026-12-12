@@ -23,7 +23,11 @@
 //! * An explicit selector that names a device that is not there is an error,
 //!   never a CPU fallback: "you asked for the P40 and it is missing" must not
 //!   quietly become a slow CPU run. Only `auto` falls back.
-//! * Only CUDA devices are listed. Vulkan and ROCm wait on Fuel exposing them.
+//! * CUDA devices are listed with the `fuel-cuda` feature, Vulkan devices with
+//!   the `vulkan` feature. ROCm waits on Fuel exposing it.
+//! * **Vulkan is used only when asked for**: `auto` never chooses it, so a build
+//!   with the feature serves where it served before. A card both backends list
+//!   is taken as CUDA when it is named.
 
 use anyhow::{Result, bail};
 use fuel::Device;
@@ -145,7 +149,8 @@ pub enum Choice {
 
 fn list(infos: &[DeviceInfo]) -> String {
     if infos.is_empty() {
-        "none (this build lists CUDA devices only, and only with the `fuel-cuda` feature)".into()
+        "none (CUDA devices need the `fuel-cuda` feature, Vulkan devices the `vulkan` feature)"
+            .into()
     } else {
         infos
             .iter()
@@ -162,10 +167,12 @@ fn accelerator(d: &DeviceInfo) -> Choice {
     }
 }
 
-/// `auto`: the card with the most total memory, the lowest index on a tie.
+/// `auto`: the CUDA card with the most total memory, the lowest index on a tie.
 fn choose_auto(infos: &[DeviceInfo]) -> Choice {
+    let infos: Vec<&DeviceInfo> = infos.iter().filter(|d| d.backend != "vulkan").collect();
     let best = infos
         .iter()
+        .copied()
         .max_by_key(|d| (d.total_bytes, std::cmp::Reverse(d.index)));
     let Some(d) = best else {
         return Choice::Cpu;
@@ -173,8 +180,8 @@ fn choose_auto(infos: &[DeviceInfo]) -> Choice {
     if infos.len() > 1 {
         let others: Vec<_> = infos
             .iter()
-            .filter(|o| *o != d)
-            .map(DeviceInfo::label)
+            .filter(|o| **o != d)
+            .map(|o| o.label())
             .collect();
         tracing::info!(
             "model_fuel: auto chose {} by total memory over {}",
@@ -185,13 +192,17 @@ fn choose_auto(infos: &[DeviceInfo]) -> Choice {
     accelerator(d)
 }
 
-/// A device named by a substring of its name; ambiguity is an error.
+/// A device named by a substring of its name; ambiguity is an error. When both
+/// backends list a match, only the CUDA entries are considered.
 fn choose_by_name(infos: &[DeviceInfo], needle: &str) -> Result<Choice> {
     let needle_lc = needle.to_lowercase();
-    let hits: Vec<&DeviceInfo> = infos
+    let mut hits: Vec<&DeviceInfo> = infos
         .iter()
         .filter(|d| d.name.to_lowercase().contains(&needle_lc))
         .collect();
+    if hits.iter().any(|d| d.backend == "cuda") {
+        hits.retain(|d| d.backend == "cuda");
+    }
     match hits.as_slice() {
         [d] => Ok(accelerator(d)),
         [] => bail!(
@@ -235,12 +246,16 @@ pub fn choose(infos: &[DeviceInfo], selector: &Selector) -> Result<Choice> {
 }
 
 /// The accelerators this build can open, from Fuel's inventory.
-#[cfg(feature = "fuel-cuda")]
+#[cfg(any(feature = "fuel-cuda", feature = "vulkan"))]
 pub fn enumerate() -> Vec<DeviceInfo> {
     fuel_hardware::probe::ProbeReport::probe_all()
         .devices
         .into_iter()
-        .filter(|d| d.backend.as_str() == "cuda")
+        .filter(|d| {
+            let backend = d.backend.as_str();
+            (cfg!(feature = "fuel-cuda") && backend == "cuda")
+                || (cfg!(feature = "vulkan") && backend == "vulkan")
+        })
         .map(|d| DeviceInfo {
             backend: d.backend.as_str().to_string(),
             index: d.device_index,
@@ -250,8 +265,8 @@ pub fn enumerate() -> Vec<DeviceInfo> {
         .collect()
 }
 
-/// Without `fuel-cuda` there is nothing but the CPU to open.
-#[cfg(not(feature = "fuel-cuda"))]
+/// With neither accelerator feature there is nothing but the CPU to open.
+#[cfg(not(any(feature = "fuel-cuda", feature = "vulkan")))]
 pub fn enumerate() -> Vec<DeviceInfo> {
     Vec::new()
 }
@@ -273,7 +288,46 @@ pub fn cuda_devices_opened() -> usize {
     CUDA_DEVICES_OPENED.load(std::sync::atomic::Ordering::Relaxed)
 }
 
-/// The device the last successful selection chose (`"cpu"` or `"cuda:<n>"`).
+/// The Vulkan device `index`, opened once per process: tensors made on two
+/// separately opened backends cannot be mixed, and selection runs several times
+/// in one model load.
+///
+/// It is refused unless a tensor can be made on it. Fuel 0.91.0 cannot do that
+/// on Vulkan, and without this check a model "loads" and then every request
+/// fails.
+#[cfg(feature = "vulkan")]
+fn open_vulkan(index: u32) -> Result<Device> {
+    use fuel_vulkan_backend::{DeviceSelection, VulkanBackend};
+    use std::collections::HashMap;
+    use std::sync::{Arc, Mutex, PoisonError};
+
+    static OPENED: Mutex<Option<HashMap<u32, Arc<VulkanBackend>>>> = Mutex::new(None);
+    let mut guard = OPENED.lock().unwrap_or_else(PoisonError::into_inner);
+    let opened = guard.get_or_insert_with(HashMap::new);
+    if let Some(b) = opened.get(&index) {
+        return Ok(Device::from(Arc::clone(b)));
+    }
+    let backend = Arc::new(
+        VulkanBackend::with_selection(DeviceSelection::Index(index as usize))
+            .map_err(|e| anyhow::anyhow!("Vulkan device {index} could not be opened: {e}"))?,
+    );
+    let dev = Device::from(Arc::clone(&backend));
+    require_tensors(&dev)
+        .map_err(|e| anyhow::anyhow!("Vulkan device {index} cannot serve with this Fuel: {e}"))?;
+    opened.insert(index, backend);
+    tracing::info!("model_fuel: Vulkan device {index} selected");
+    Ok(dev)
+}
+
+/// Whether a tensor can be made from host data on `dev`, which every model load needs.
+#[cfg(feature = "vulkan")]
+fn require_tensors(dev: &Device) -> Result<()> {
+    fuel::lazy::Tensor::from_f32(vec![0.0f32], (1usize, 1usize), dev)
+        .map(drop)
+        .map_err(|e| anyhow::anyhow!("{e}"))
+}
+
+/// The device the last successful selection chose (`"cpu"`, `"cuda:<n>"` or `"vulkan:<n>"`).
 static CHOSEN: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
 
 fn record_chosen(label: String) {
@@ -301,41 +355,47 @@ pub fn try_select() -> Result<Device> {
     open(choice, &selector)
 }
 
-#[cfg(feature = "fuel-cuda")]
 fn open(choice: Choice, selector: &Selector) -> Result<Device> {
-    if let Choice::Accelerator { index, .. } = choice {
-        match fuel_cuda_backend::CudaDevice::new(index as usize) {
-            Ok(d) => {
-                note_cuda_device_opened();
-                tracing::info!("model_fuel: CUDA device {index} selected");
-                record_chosen(format!("cuda:{index}"));
-                // The release handle is made HERE, at selection, before any model
-                // loads: its context needs VRAM, and after an eviction the card may
-                // have none to spare (see `device_pool`). A failure must not stop
-                // serving; it only means a later unload cannot return memory to the OS.
-                if let Err(e) = super::device_pool::init(index) {
+    if let Choice::Accelerator { backend, index } = choice {
+        match backend.as_str() {
+            #[cfg(feature = "fuel-cuda")]
+            "cuda" => match fuel_cuda_backend::CudaDevice::new(index as usize) {
+                Ok(d) => {
+                    note_cuda_device_opened();
+                    tracing::info!("model_fuel: CUDA device {index} selected");
+                    record_chosen(format!("cuda:{index}"));
+                    // The release handle is made HERE, at selection, before any model
+                    // loads: its context needs VRAM, and after an eviction the card may
+                    // have none to spare (see `device_pool`). A failure must not stop
+                    // serving; it only means a later unload cannot return memory to the OS.
+                    if let Err(e) = super::device_pool::init(index) {
+                        tracing::warn!(
+                            "model_fuel: no device-memory release handle ({e:#}); unloading a model will not return its memory to the OS"
+                        );
+                    }
+                    return Ok(Device::from(d));
+                }
+                Err(e) if *selector == Selector::Auto => {
                     tracing::warn!(
-                        "model_fuel: no device-memory release handle ({e:#}); unloading a model will not return its memory to the OS"
+                        "model_fuel: `fuel-cuda` is enabled but CUDA device {index} is \
+                         unavailable ({e:?}); falling back to CPU"
                     );
                 }
-                return Ok(Device::from(d));
+                Err(e) => bail!("CUDA device {index} could not be opened: {e:?}"),
+            },
+            // Only an explicit selector reaches this arm (`choose_auto` skips
+            // Vulkan), so a failure is an error and never a CPU run.
+            #[cfg(feature = "vulkan")]
+            "vulkan" => {
+                let dev = open_vulkan(index)?;
+                record_chosen(format!("vulkan:{index}"));
+                return Ok(dev);
             }
-            Err(e) if *selector == Selector::Auto => {
-                tracing::warn!(
-                    "model_fuel: `fuel-cuda` is enabled but CUDA device {index} is \
-                     unavailable ({e:?}); falling back to CPU"
-                );
-            }
-            Err(e) => bail!("CUDA device {index} could not be opened: {e:?}"),
+            other => bail!(
+                "{other}:{index} was chosen by {selector:?} but this build cannot open {other}"
+            ),
         }
     }
-    tracing::info!("model_fuel: CPU selected");
-    record_chosen("cpu".to_string());
-    Ok(Device::cpu())
-}
-
-#[cfg(not(feature = "fuel-cuda"))]
-fn open(_choice: Choice, _selector: &Selector) -> Result<Device> {
     tracing::info!("model_fuel: CPU selected");
     record_chosen("cpu".to_string());
     Ok(Device::cpu())
@@ -541,6 +601,39 @@ mod tests {
                 index: 0
             }
         );
+    }
+
+    #[test]
+    fn auto_never_chooses_vulkan_even_when_it_has_the_most_memory() {
+        let mixed = vec![
+            info("vulkan", 0, "big", 32768),
+            info("cuda", 0, "small", 8192),
+        ];
+        assert_eq!(choose(&mixed, &Selector::Auto).unwrap(), acc(0));
+        assert_eq!(choose(&mixed[..1], &Selector::Auto).unwrap(), Choice::Cpu);
+        // Control: the same card is chosen when it is asked for.
+        assert_eq!(
+            choose(&mixed, &Selector::parse("big")).unwrap(),
+            Choice::Accelerator {
+                backend: "vulkan".into(),
+                index: 0
+            }
+        );
+    }
+
+    #[test]
+    fn a_name_both_backends_list_is_the_cuda_one() {
+        let both = vec![
+            info("vulkan", 1, "Tesla P40", 24576),
+            info("cuda", 0, "Tesla P40", 24576),
+        ];
+        assert_eq!(choose(&both, &Selector::parse("p40")).unwrap(), acc(0));
+        // Two cards of one backend are still ambiguous.
+        let twins = vec![
+            info("vulkan", 0, "Tesla P40", 24576),
+            info("vulkan", 1, "Tesla P40", 24576),
+        ];
+        assert!(choose(&twins, &Selector::parse("p40")).is_err());
     }
 
     /// `select()` returns a usable device and does not panic.
