@@ -3682,6 +3682,8 @@ dependencies = [
  "metrics-exporter-prometheus",
  "minijinja",
  "minijinja-contrib",
+ "mlmf-core",
+ "mlmf-ggml",
  "mlmf-gguf",
  "mlmf-hf-layout",
  "mlmf-source-hub",

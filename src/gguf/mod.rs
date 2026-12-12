@@ -38,25 +38,16 @@ pub struct Content {
     /// Memory-mapped file (must be kept alive for zero-copy access)
     mmap: Arc<Mmap>,
 
-    /// Our own parser's header, ABSENT when our parser refuses the file.
-    ///
-    /// ⚠️ SYMMETRIC TO `candle_content`, AND FOR THE SAME REASON POINTED THE
-    /// OTHER WAY. `parser::parse_gguf` reads GGUF v1, v2 and v3 (v1 stores counts
-    /// and string lengths as `u32` where v2/v3 use `u64`; the parser switches
-    /// widths on the version). Fuel's reader refuses v1, so for a v1 file this
-    /// header is the only one.
-    ///
-    /// Candle reads v1 (`VersionedMagic::GgufV1`). So the two parsers refuse
-    /// DIFFERENT files, and before this was optional the call failed whenever
-    /// EITHER refused -- an `AND` over two readers with complementary gaps,
-    /// which throws away the union of their coverage and reports it as a shared
-    /// limitation. Measured on `C:\Models`: candle reads the one v1 file with
-    /// 18 metadata keys, 48 tensor infos and 512 tokenizer entries, and never
-    /// got the chance because our parser had already failed the call.
+    /// The header and metadata `mlmf-gguf` read, ABSENT when it refuses the file (a malformed header or metadata
+    /// block, or a value type it does not know). Fuel's reader may still read such a file, and the other way round: it
+    /// refuses dtypes it has no type for, so metadata stays available from either reader alone.
     header: Option<GGUFHeader>,
 
     /// Why our parser refused, when it did.
     header_refusal: Option<String>,
+
+    /// Why the header's tensor directory is unavailable, when the header was read but the directory was refused.
+    tensor_refusal: Option<String>,
 
     /// Candle's parsed content, ABSENT when candle refuses the file.
     ///
@@ -270,9 +261,26 @@ impl Content {
 
         // Parse GGUF header directly from mmap (zero-copy). A refusal is
         // recorded, not propagated -- see the `header` field.
-        let (header, header_refusal) = match parser::parse_gguf(&mmap) {
-            Ok(h) => (Some(h), None),
-            Err(e) => (None, Some(e.to_string())),
+        //
+        // A version this does not read is refused outright: Fuel's reader must not serve a file `mlmf-gguf` refuses by
+        // version.
+        let (parsed, header_refusal) = match parser::parse_gguf(&mmap) {
+            Ok(p) => (Some(p), None),
+            Err(e) => {
+                if let Some(mlmf_gguf::GgufError::UnsupportedVersion { version }) = e.downcast_ref()
+                {
+                    bail!(
+                        "{}: GGUF version {version} is not supported; versions 2 and 3 are. \
+                         Re-download or re-convert the model.",
+                        path.display()
+                    );
+                }
+                (None, Some(e.to_string()))
+            }
+        };
+        let (header, tensor_refusal, repeated_keys) = match parsed {
+            Some(p) => (Some(p.header), p.tensor_refusal, p.repeated_keys),
+            None => (None, None, false),
         };
 
         // ⚠️ CANDLE'S PARSE IS A SECOND, REDUNDANT READ OF THE SAME BYTES, AND
@@ -293,7 +301,7 @@ impl Content {
         // So a refusal here is recorded, not propagated. Metadata comes from
         // our own parser; only tensor LOADING still requires candle, and a file
         // it cannot type is a file whose tensors it could not have loaded.
-        let (candle_content, candle_refusal) =
+        let (mut candle_content, candle_refusal) =
             match fuel_loaders::quantized::gguf_file::Content::open(path) {
                 Ok(c) => (Some(c), None),
                 Err(e) => (None, Some(e.to_string())),
@@ -312,6 +320,12 @@ impl Content {
             );
         }
 
+        // The two readers keep different occurrences of a repeated key; `metadata()` answers with the same one as
+        // `lightning_metadata()`.
+        if repeated_keys && let (Some(c), Some(h)) = (&mut candle_content, &header) {
+            c.metadata = metadata_from_header(h);
+        }
+
         // Built only when candle refused AND ours succeeded. Nothing is copied
         // on the common path.
         let fallback_metadata = match (&candle_content, &header) {
@@ -324,6 +338,7 @@ impl Content {
             mmap,
             header,
             header_refusal,
+            tensor_refusal,
             candle_content,
             candle_refusal,
             fallback_metadata,
@@ -352,9 +367,20 @@ impl Content {
         Ok(&self.require_header()?.metadata)
     }
 
+    /// The header, only when its tensor directory is complete.
+    fn require_tensors(&self) -> Result<&GGUFHeader> {
+        let header = self.require_header()?;
+        if let Some(why) = &self.tensor_refusal {
+            bail!(
+                "this file's tensor directory cannot be used: {why}. Metadata is still available."
+            );
+        }
+        Ok(header)
+    }
+
     /// Get tensor infos from Lightning parser
     pub fn lightning_tensor_infos(&self) -> Result<&[parser::TensorInfo]> {
-        Ok(&self.require_header()?.tensor_infos)
+        Ok(&self.require_tensors()?.tensor_infos)
     }
 
     /// Get raw memory-mapped bytes (for low-level tensor access)
@@ -364,7 +390,7 @@ impl Content {
 
     /// Get tensor data offset (start of tensor data section)
     pub fn tensor_data_offset(&self) -> Result<u64> {
-        Ok(self.require_header()?.tensor_data_offset)
+        Ok(self.require_tensors()?.tensor_data_offset)
     }
 
     /// Get metadata (Candle-shaped, whichever parser produced it).
@@ -1364,7 +1390,7 @@ impl Content {
     pub fn get_tensor_data(&self, name: &str) -> Result<&[u8]> {
         // Zero-copy access is our parser's alone: the offsets come from ITS
         // header, so a file it did not read has no offsets to slice by.
-        let header = self.require_header()?;
+        let header = self.require_tensors()?;
 
         // Find tensor index and info
         let (tensor_idx, tensor_info) = header
