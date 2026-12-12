@@ -151,30 +151,41 @@ fn unreadable_value(report: &Report) -> String {
     )
 }
 
-/// One value in this crate's shape.
-fn convert(key: &str, value: &MetaValue) -> Result<MetadataValue> {
+/// An integer value in this crate's shape; `None` for any other kind.
+fn integer(value: &MetaValue) -> Option<MetadataValue> {
     use MetadataValue as M;
-    Ok(match value {
+    Some(match value {
         MetaValue::U8(x) => M::UInt8(*x),
         MetaValue::I8(x) => M::Int8(*x),
         MetaValue::U16(x) => M::UInt16(*x),
         MetaValue::I16(x) => M::Int16(*x),
         MetaValue::U32(x) => M::UInt32(*x),
         MetaValue::I32(x) => M::Int32(*x),
+        MetaValue::U64(x) => M::UInt64(*x),
+        MetaValue::I64(x) => M::Int64(*x),
+        _ => return None,
+    })
+}
+
+/// One value in this crate's shape.
+fn convert(key: &str, value: &MetaValue) -> Result<MetadataValue> {
+    use MetadataValue as M;
+    Ok(match value {
         MetaValue::F32(x) => M::Float32(*x),
+        MetaValue::F64(x) => M::Float64(*x),
         MetaValue::Bool(x) => M::Bool(*x),
         MetaValue::String(x) => M::String(x.clone()),
         MetaValue::Array(xs) => {
             M::Array(xs.iter().map(|x| convert(key, x)).collect::<Result<_>>()?)
         }
-        MetaValue::U64(x) => M::UInt64(*x),
-        MetaValue::I64(x) => M::Int64(*x),
-        MetaValue::F64(x) => M::Float64(*x),
         MetaValue::Bytes(_) => bail!("Invalid UTF-8 in GGUF string: `{key}`"),
-        other => bail!(
-            "`{key}` has a value of kind {} this crate does not read",
-            other.kind()
-        ),
+        other => match integer(other) {
+            Some(v) => v,
+            None => bail!(
+                "`{key}` has a value of kind {} this crate does not read",
+                other.kind()
+            ),
+        },
     })
 }
 
