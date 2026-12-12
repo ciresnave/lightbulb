@@ -1,5 +1,7 @@
-kind: **BREAKING**: Fuel 0.91.0; Vulkan device selection
+kind: **BREAKING**: Fuel 0.91.0; Vulkan device selection; the Laguna tokenizer
 ---
 The Fuel crates move from 0.89.6 to 0.91.0 (`fuel::Device` is part of the public API). No source change was needed.
 
 With the `vulkan` feature, `model_fuel::device::select` now lists Vulkan devices and acts on `LIGHTBULB_DEVICE=vulkan:<n>` or a device name (ROADMAP F6); until now it ignored them. **No model serves on Vulkan yet**: Fuel cannot yet make a tensor on a Vulkan device (seen with 0.89.6 on an RTX 4070 Laptop GPU with TinyLlama 1.1B Q4_0, which the CPU serves), so choosing one is refused at load with that reason. `auto` still chooses CUDA or the CPU and never Vulkan, and a name both backends list means the CUDA entry. The load preflight reads the Vulkan device's listed total memory.
+
+Preparation for serving Poolside Laguna (ROADMAP I1; **no Laguna model serves yet**, Fuel has no paged decoder for it). A GGUF with `tokenizer.ggml.pre = laguna` now rebuilds its tokenizer: the splitting rule from `poolside/Laguna-XS-2.1`'s `tokenizer.json`, `<think>`, `<tool_call>` and the other user-defined tokens kept by a decode that skips special tokens, and the BOS token prefixed. Checked against that `tokenizer.json` on the XS Q4_K_M GGUF: 0 disagreements over 134 cases, with and without BOS. `general.architecture = laguna` is refused by name with the reason, and the GGUF loader code reads `eot_token_id` as a second EOS id for it.

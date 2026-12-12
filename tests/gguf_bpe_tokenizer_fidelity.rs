@@ -317,6 +317,9 @@ const CASES: &[&str] = &[
     "\u{200b}zero\u{200b}width\u{200b}",
     // special-token text must not be swallowed as ordinary characters
     "<|im_start|>user\nhi<|im_end|>",
+    // a newline run after a space, and added tokens (`laguna`)
+    "a \nb  \n\n  c \r\n\r\nd",
+    "<think>\nx</think><tool_call></tool_call>",
 ];
 
 /// The (GGUF, reference `tokenizer.json`) pairs to gate.

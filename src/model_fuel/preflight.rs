@@ -222,7 +222,7 @@ fn kv_shape_of_gguf(content: &crate::gguf::Content) -> Option<KvShape> {
     let arch = match crate::gguf::detect_architecture(md).ok()? {
         GgufArchitecture::Llama => "llama",
         GgufArchitecture::Qwen3 => "qwen3",
-        GgufArchitecture::Qwen35 => return None,
+        GgufArchitecture::Qwen35 | GgufArchitecture::Laguna => return None,
     };
     let key = |k: &str| metadata_u64(md, &format!("{arch}.{k}"));
     let heads = key("attention.head_count").ok().filter(|h| *h > 0)?;

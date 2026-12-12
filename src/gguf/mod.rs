@@ -572,7 +572,6 @@ impl Content {
             },
             models::bpe::BPE,
             normalizers::{Prepend, Replace, Sequence as NormalizerSequence},
-            processors::template::TemplateProcessing,
         };
 
         const SPM: &str = "llama";
@@ -719,15 +718,7 @@ impl Content {
         // construction inside `if add_bos`, so a checkpoint asking for EOS and
         // not BOS got NO post-processor at all — there was nowhere for an EOS to
         // go even once the key was read. Reading the key is only half the fix.
-        if let Some((template, specials)) = post_processor_spec(prefix, suffix) {
-            let processor = TemplateProcessing::builder()
-                .try_single(template)
-                .map_err(|e| anyhow::anyhow!("building the BOS/EOS post-processor: {e}"))?
-                .special_tokens(specials)
-                .build()
-                .map_err(|e| anyhow::anyhow!("building the BOS/EOS post-processor: {e}"))?;
-            tokenizer.with_post_processor(Some(processor));
-        }
+        set_post_processor(&mut tokenizer, prefix, suffix)?;
 
         Ok(tokenizer)
     }
@@ -837,12 +828,21 @@ impl Content {
         // `tokenizer.ggml.token_type` carries the answer per token:
         // 1 NORMAL, 2 UNKNOWN, 3 CONTROL, 4 USER_DEFINED, 5 UNUSED, 6 BYTE.
         let mut specials: Vec<AddedToken> = Vec::new();
+        let mut user_defined: Vec<AddedToken> = Vec::new();
         let types = self.token_types();
         if types.len() == tokens.len() {
             for (id, ty) in types.iter().enumerate() {
                 if matches!(ty, 3 | 4) {
                     if let Some(t) = tokens.get(id) {
-                        specials.push(AddedToken::from(t.clone(), true));
+                        // Laguna's own tokenizer.json declares its user-defined
+                        // tokens (`<think>`, `<tool_call>`, ...) as NOT special:
+                        // matched whole, and kept by a decode that skips special
+                        // tokens, which the reply parsers depend on.
+                        if pre == "laguna" && *ty == 4 {
+                            user_defined.push(AddedToken::from(t.clone(), false).normalized(false));
+                        } else {
+                            specials.push(AddedToken::from(t.clone(), true));
+                        }
                     }
                 }
             }
@@ -865,6 +865,27 @@ impl Content {
             tokenizer
                 .add_special_tokens(specials)
                 .map_err(|e| anyhow::anyhow!("registering the GGUF special tokens: {e}"))?;
+        }
+        if !user_defined.is_empty() {
+            tokenizer
+                .add_tokens(user_defined)
+                .map_err(|e| anyhow::anyhow!("registering the GGUF user-defined tokens: {e}"))?;
+        }
+
+        // Laguna's tokenizer.json prefixes its BOS (the GGUF's `bos_token_id`,
+        // `add_bos_token = true`) to every input. No other byte-level `pre` gets a
+        // post-processor here.
+        if pre == "laguna" {
+            let add_bos = self
+                .metadata()
+                .get("tokenizer.ggml.add_bos_token")
+                .and_then(|v| v.to_bool().ok())
+                .unwrap_or(true);
+            let bos = self
+                .token_id("tokenizer.ggml.bos_token_id")
+                .filter(|_| add_bos)
+                .and_then(|id| tokens.get(id as usize).map(|t| (t.clone(), id)));
+            set_post_processor(&mut tokenizer, bos, None)?;
         }
 
         Ok(tokenizer)
@@ -1108,6 +1129,7 @@ impl Content {
         "llama-bpe",
         "command-r",
         "starcoder",
+        "laguna",
     ];
 
     /// The pre-tokenizer for a `tokenizer.ggml.pre` name, or `None` if this
@@ -1291,6 +1313,13 @@ impl Content {
                 r##"{"type":"Sequence","pretokenizers":[{"type":"Digits","individual_digits":true},{"type":"ByteLevel","add_prefix_space":false,"trim_offsets":true,"use_regex":true}]}"##,
                 r##"null"##,
             )),
+            // Verified against `poolside/Laguna-XS-2.1/tokenizer.json` (2026-12-12),
+            // copied verbatim from it. Differs from `qwen2` in the first step: a run
+            // of newlines is split off together with the text that follows it.
+            "laguna" => Some((
+                r##"{"type":"Sequence","pretokenizers":[{"type":"Split","pattern":{"Regex":"(?:\\r?\\n)+(?!\\r?\\n)"},"behavior":"MergedWithNext","invert":false},{"type":"Split","pattern":{"Regex":"(?i:'s|'t|'re|'ve|'m|'ll|'d)|[^\\r\\n\\p{L}\\p{N}]?\\p{L}+|\\p{N}| ?[^\\s\\p{L}\\p{N}]+[\\r\\n]*|\\s*[\\r\\n]+|\\s+(?!\\S)|\\s+"},"behavior":"Isolated","invert":false},{"type":"ByteLevel","add_prefix_space":false,"trim_offsets":true,"use_regex":false}]}"##,
+                r##"null"##,
+            )),
             _ => None,
         }
     }
@@ -1436,6 +1465,26 @@ fn post_processor_spec(
         }
     }
     Some((template, specials))
+}
+
+/// Set the BOS/EOS post-processor [`post_processor_spec`] describes, if any.
+fn set_post_processor(
+    tokenizer: &mut tokenizers::Tokenizer,
+    prefix: Option<(String, u32)>,
+    suffix: Option<(String, u32)>,
+) -> Result<()> {
+    use tokenizers::processors::template::TemplateProcessing;
+    let Some((template, specials)) = post_processor_spec(prefix, suffix) else {
+        return Ok(());
+    };
+    let processor = TemplateProcessing::builder()
+        .try_single(template)
+        .map_err(|e| anyhow::anyhow!("building the BOS/EOS post-processor: {e}"))?
+        .special_tokens(specials)
+        .build()
+        .map_err(|e| anyhow::anyhow!("building the BOS/EOS post-processor: {e}"))?;
+    tokenizer.with_post_processor(Some(processor));
+    Ok(())
 }
 
 #[cfg(test)]
@@ -1746,6 +1795,10 @@ pub(crate) enum GgufArchitecture {
     /// Recognised so the refusal can say why; no loader exists yet (it needs a
     /// hybrid `PagedDecodeModel` from Fuel, ROADMAP F10).
     Qwen35,
+    /// Poolside Laguna: mixture of experts with full and sliding-window layers.
+    /// Recognised so the refusal can say why; no loader exists yet (it needs a
+    /// `PagedDecodeModel` for Laguna from Fuel, ROADMAP I1).
+    Laguna,
 }
 
 /// Read `general.architecture` and classify it, or refuse with the EXACT
@@ -1766,6 +1819,7 @@ pub(crate) fn detect_architecture(metadata: &HashMap<String, Value>) -> Result<G
         "llama" => Ok(GgufArchitecture::Llama),
         "qwen3" => Ok(GgufArchitecture::Qwen3),
         "qwen35" => Ok(GgufArchitecture::Qwen35),
+        "laguna" => Ok(GgufArchitecture::Laguna),
         other => bail!(
             "this GGUF declares `general.architecture = {other:?}`, which lightbulb does not \
              yet serve. Supported: `llama`, `qwen3`."
@@ -1778,7 +1832,7 @@ pub(crate) fn detect_architecture(metadata: &HashMap<String, Value>) -> Result<G
 #[cfg(test)]
 #[path = "../../tests/support/gguf.rs"]
 #[allow(dead_code)]
-mod synthetic_gguf_writer;
+pub(crate) mod synthetic_gguf_writer;
 
 /// Proof that our metadata reader agrees with candle's, on every corpus file
 /// both can read.
@@ -2261,6 +2315,73 @@ mod architecture_gate_tests {
         let got = detect_architecture(&declaring("qwen35")).unwrap();
         assert_eq!(got, GgufArchitecture::Qwen35);
         assert_ne!(got, GgufArchitecture::Qwen3);
+    }
+
+    #[test]
+    fn detect_architecture_classifies_laguna() {
+        assert_eq!(
+            detect_architecture(&declaring("laguna")).unwrap(),
+            GgufArchitecture::Laguna
+        );
+    }
+
+    /// What the `laguna` rule does that no other verified `pre` does: splits
+    /// before a newline run, keeps its user-defined tokens through a decode that
+    /// skips special tokens, and prefixes BOS. `qwen2` is the contrast.
+    #[test]
+    fn laguna_keeps_user_defined_tokens_and_prefixes_bos() {
+        use super::synthetic_gguf_writer::{Kv, gguf_bytes};
+        let build = |pre: &'static str| {
+            let dir = tempfile::tempdir().expect("tempdir");
+            let p = dir.path().join("t.gguf");
+            // `\u{120}` and `\u{10a}` are byte-level BPE's space and newline.
+            let tokens = vec![
+                "a",
+                "b",
+                "\u{120}",
+                "\u{10a}",
+                "\u{120}\u{10a}",
+                "<bos>",
+                "<think>",
+                "<end>",
+            ];
+            let bytes = gguf_bytes(
+                &[
+                    ("tokenizer.ggml.model", Kv::Str("gpt2")),
+                    ("tokenizer.ggml.pre", Kv::Str(pre)),
+                    ("tokenizer.ggml.tokens", Kv::StrArray(tokens)),
+                    (
+                        "tokenizer.ggml.merges",
+                        Kv::StrArray(vec!["\u{120} \u{10a}"]),
+                    ),
+                    (
+                        "tokenizer.ggml.token_type",
+                        Kv::U32Array(vec![1, 1, 1, 1, 1, 3, 4, 3]),
+                    ),
+                    ("tokenizer.ggml.bos_token_id", Kv::U32(5)),
+                ],
+                0,
+            );
+            std::fs::write(&p, bytes).expect("write");
+            crate::gguf::Content::read(&p)
+                .expect("read")
+                .extract_tokenizer()
+                .expect("tokenizer")
+        };
+        let ids = |t: &tokenizers::Tokenizer, text: &str, special: bool| {
+            t.encode(text, special).expect("encode").get_ids().to_vec()
+        };
+
+        let laguna = build("laguna");
+        assert_eq!(ids(&laguna, "a \nb", false), [0, 2, 3, 1]);
+        assert_eq!(ids(&laguna, "<think><end>", false), [6, 7]);
+        assert_eq!(laguna.decode(&[6, 7], true).expect("decode"), "<think>");
+        assert_eq!(ids(&laguna, "a", true), [5, 0]);
+
+        let qwen2 = build("qwen2");
+        assert_eq!(ids(&qwen2, "a \nb", false), [0, 4, 1]);
+        assert_eq!(qwen2.decode(&[6, 7], true).expect("decode"), "");
+        assert_eq!(ids(&qwen2, "a", true), [0]);
     }
 
     #[test]
