@@ -135,7 +135,7 @@ fn dtype_histogram(c: &Content) -> Option<BTreeMap<u32, usize>> {
 enum Row {
     /// `Content::read` refused.
     Unreadable,
-    /// Carries weights but our parser cannot type them (it refuses GGUF v1).
+    /// Carries weights but our parser refused the tensor directory.
     /// NOT a silent skip -- reported, because it is a fact about OUR reader and
     /// would otherwise vanish from a census whose subject is a population.
     NoHistogram(String),
@@ -143,10 +143,6 @@ enum Row {
     VocabOnly,
     Accepted(String),
     Refused(String, Vec<u32>),
-    /// Our parser typed every tensor (all dtypes in the table) and the LIVE reader refused the file for a reason that is
-    /// not a dtype: it does not read GGUF v1. A fact about the live reader's version support, kept apart from `Refused`
-    /// so the dtype claim stays about dtypes.
-    LiveReaderRefusesVersion(String),
 }
 
 /// Read one file, print its histogram, and say which row it is.
@@ -193,12 +189,8 @@ fn row_for(path: &PathBuf) -> Row {
     }
 }
 
-/// The live reader refused `name` with `msg`. A refusal for being GGUF v1 is its own row (our parser, which reads v1, typed
-/// every tensor); any other refusal must be about a dtype we do not list, and must name one.
+/// The live reader refused `name` with `msg`. The refusal must be about a dtype we do not list, and must name one.
 fn refusal_row(name: String, unsupported: Vec<u32>, msg: &str) -> Row {
-    if unsupported.is_empty() && msg.contains("GGUF v1 files") {
-        return Row::LiveReaderRefusesVersion(name);
-    }
     assert!(
         !unsupported.is_empty(),
         "{name} was REFUSED while every dtype it carries is in the live reader's table -- the refusal is about something else: {msg}"
@@ -222,7 +214,6 @@ struct Census {
     accepted: Vec<String>,
     refused: Vec<(String, Vec<u32>)>,
     no_histogram: Vec<String>,
-    version_refused: Vec<String>,
     vocab_only: usize,
     unreadable_file: usize,
 }
@@ -237,7 +228,6 @@ impl Census {
                 Row::VocabOnly => c.vocab_only += 1,
                 Row::Accepted(n) => c.accepted.push(n),
                 Row::Refused(n, u) => c.refused.push((n, u)),
-                Row::LiveReaderRefusesVersion(n) => c.version_refused.push(n),
             }
         }
         c
@@ -247,7 +237,6 @@ impl Census {
         self.accepted.len()
             + self.refused.len()
             + self.no_histogram.len()
-            + self.version_refused.len()
             + self.vocab_only
             + self.unreadable_file
     }
@@ -262,11 +251,6 @@ impl Census {
             "  no histogram:       {}  {:?}",
             self.no_histogram.len(),
             self.no_histogram
-        );
-        println!(
-            "  live reader refuses the VERSION (GGUF v1; our parser typed every tensor): {}  {:?}",
-            self.version_refused.len(),
-            self.version_refused
         );
         println!("  refused:            {}", self.refused.len());
         for (n, u) in &self.refused {
