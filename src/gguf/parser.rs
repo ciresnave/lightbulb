@@ -15,8 +15,12 @@ use mlmf_core::{
     UnrecognizedKind,
 };
 use mlmf_ggml::GgmlType;
-use mlmf_gguf::{GgufMetadata, ValueType};
-use std::collections::HashMap;
+use mlmf_gguf::cursor::Cursor;
+use mlmf_gguf::{GgufMetadata, ValueType, parse_header};
+use std::collections::{HashMap, HashSet};
+
+/// The most metadata keys a file may declare. Real files declare a few dozen.
+const MAX_METADATA_KEYS: u64 = 65_536;
 
 /// GGUF metadata value (simplified for our needs)
 #[derive(Debug, Clone)]
@@ -97,6 +101,10 @@ pub struct Parsed {
 /// When the header or the metadata cannot be used. The error is an [`mlmf_gguf::GgufError`] when the reader refused the
 /// file, so a caller can tell an unsupported version from a broken file.
 pub fn parse_gguf(data: &[u8]) -> Result<Parsed> {
+    let declared = parse_header(&mut Cursor::new(data))?.kv_count;
+    if declared > MAX_METADATA_KEYS {
+        bail!("{declared} metadata keys declared; at most {MAX_METADATA_KEYS} are read");
+    }
     let (meta, report) = GgufMetadata::parse(data, "GGUF")?;
     if !meta.index_complete() {
         bail!("{}", unreadable_value(&report));
@@ -192,6 +200,7 @@ fn directory(data: &[u8], meta: &GgufMetadata<'_>) -> Result<(Vec<TensorInfo>, u
 
 /// The first tensor the report says is missing from `kept`.
 fn omitted(report: &Report, kept: &[TensorDescriptor]) -> Option<String> {
+    let kept: HashSet<&str> = kept.iter().map(|t| t.name.as_str()).collect();
     report.entries().iter().find_map(|e| match &e.kind {
         UnrecognizedKind::TensorEncoding {
             name,
@@ -200,9 +209,7 @@ fn omitted(report: &Report, kept: &[TensorDescriptor]) -> Option<String> {
         } => Some(format!(
             "tensor `{name}` has ggml type {code}, whose size cannot be computed for its shape"
         )),
-        UnrecognizedKind::TensorDeclined { name, reason }
-            if !kept.iter().any(|t| &t.name == name) =>
-        {
+        UnrecognizedKind::TensorDeclined { name, reason } if !kept.contains(name.as_str()) => {
             Some(format!("tensor `{name}`: {reason}"))
         }
         _ => None,
@@ -371,6 +378,14 @@ mod tests {
             p.header.metadata.get("k"),
             Some(MetadataValue::UInt32(1))
         ));
+    }
+
+    #[test]
+    fn more_metadata_keys_than_the_limit_are_refused_before_they_are_read() {
+        let mut b = file(&[], &[]);
+        b[16..24].copy_from_slice(&(super::MAX_METADATA_KEYS + 1).to_le_bytes());
+        let e = parse_gguf(&b).expect_err("refused").to_string();
+        assert!(e.contains("metadata keys"), "{e}");
     }
 
     #[test]
