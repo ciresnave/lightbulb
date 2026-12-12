@@ -292,7 +292,7 @@ pub fn cuda_devices_opened() -> usize {
 /// separately opened backends cannot be mixed, and selection runs several times
 /// in one model load.
 ///
-/// It is refused unless a tensor can be made on it. Fuel 0.89.6 cannot do that
+/// It is refused unless a tensor can be made on it. Fuel 0.91.0 cannot do that
 /// on Vulkan, and without this check a model "loads" and then every request
 /// fails.
 #[cfg(feature = "vulkan")]
