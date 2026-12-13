@@ -153,6 +153,7 @@ const GGML_F32: u32 = 0;
 const GGML_Q4_0: u32 = 2;
 const GGML_Q8_0: u32 = 8;
 const GGML_Q8_1: u32 = 9;
+const GGML_Q4_K: u32 = 12;
 const GGML_Q6_K: u32 = 14;
 
 /// IEEE half-precision bits of `x`, for the normal-range values a block scale takes here (`0.0` is `0`).
@@ -517,6 +518,7 @@ pub enum Storage {
     Q8_0,
     Q8_1,
     Q4_0,
+    Q4K,
     Q6K,
 }
 
@@ -537,6 +539,7 @@ fn push_tensor(
         Storage::Q4_0 => (GGML_Q4_0, quantize_q4_0(values)),
         Storage::Q8_1 => (GGML_Q8_1, quantize_q8_1(values)),
         Storage::Q6K => (GGML_Q6_K, quantize_q6_k(values)),
+        Storage::Q4K => (GGML_Q4_K, quantize_q4_k(values)),
         Storage::F32 => (
             GGML_F32,
             values.iter().flat_map(|v| v.to_le_bytes()).collect(),
@@ -737,18 +740,154 @@ fn assemble(
     matrices: Storage,
     chat_template: Option<&'static str>,
 ) -> Vec<u8> {
-    let tokens = synthetic_gguf_tokens();
+    let kvs = synthetic_kvs(synthetic_gguf_tokens(), chat_template);
+    assemble_with(&kvs, tensors, matrices)
+}
+
+/// [`assemble`] with the metadata given.
+fn assemble_with(
+    kvs: &[(&str, Kv)],
+    tensors: Vec<(String, Vec<u64>, Vec<f32>)>,
+    matrices: Storage,
+) -> Vec<u8> {
     let (mut infos, mut data) = (Vec::new(), Vec::new());
     for (name, dims, values) in &tensors {
         let is_norm = name.ends_with("norm.weight");
         let storage = if is_norm { Storage::F32 } else { matrices };
         push_tensor(&mut infos, &mut data, (name, dims, values), storage);
     }
-    let mut out = gguf_bytes(&synthetic_kvs(tokens, chat_template), tensors.len() as u64);
+    let mut out = gguf_bytes(kvs, tensors.len() as u64);
     out.extend_from_slice(&infos);
     while !out.len().is_multiple_of(32) {
         out.push(0);
     }
     out.extend_from_slice(&data);
     out
+}
+
+// ---- A servable synthetic Laguna GGUF (ROADMAP I1) ---------------------------------------------------------------
+
+/// Experts in the synthetic Laguna file's one mixture-of-experts layer.
+const SYN_EXPERTS: usize = 4;
+
+/// Metadata of the synthetic Laguna file: two layers, the first dense with full attention, the second a mixture of
+/// experts with a sliding window, with different query head counts over one key/value head count.
+fn laguna_kvs() -> Vec<(&'static str, Kv)> {
+    let mut kvs = synthetic_kvs(synthetic_gguf_tokens(), None);
+    kvs.retain(|(k, _)| !k.starts_with("llama.") && *k != "general.architecture");
+    let h = SYN_HIDDEN as u32;
+    kvs.extend([
+        ("general.architecture", Kv::Str("laguna")),
+        (
+            "laguna.vocab_size",
+            Kv::U32(synthetic_gguf_tokens().len() as u32),
+        ),
+        ("laguna.context_length", Kv::U32(64)),
+        ("laguna.block_count", Kv::U32(2)),
+        ("laguna.embedding_length", Kv::U32(h)),
+        ("laguna.feed_forward_length", Kv::U32(SYN_FFN as u32)),
+        ("laguna.attention.head_count", Kv::U32Array(vec![8, 16])),
+        ("laguna.attention.head_count_kv", Kv::U32(2)),
+        ("laguna.attention.key_length", Kv::U32(32)),
+        ("laguna.attention.layer_norm_rms_epsilon", Kv::F32(1e-6)),
+        ("laguna.attention.sliding_window", Kv::U32(4)),
+        ("laguna.rope.freq_base", Kv::F32(500_000.0)),
+        ("laguna.rope.freq_base_swa", Kv::F32(10_000.0)),
+        ("laguna.rope.dimension_count", Kv::U32(16)),
+        ("laguna.rope.dimension_count_swa", Kv::U32(32)),
+        ("laguna.rope.scaling.type", Kv::Str("yarn")),
+        ("laguna.rope.scaling.factor", Kv::F32(4.0)),
+        ("laguna.rope.scaling.original_context_length", Kv::U32(16)),
+        ("laguna.rope.scaling.yarn_attn_factor", Kv::F32(1.0)),
+        ("laguna.rope.scaling.yarn_beta_fast", Kv::F32(4.0)),
+        ("laguna.rope.scaling.yarn_beta_slow", Kv::F32(1.0)),
+        ("laguna.expert_count", Kv::U32(SYN_EXPERTS as u32)),
+        ("laguna.expert_used_count", Kv::U32(2)),
+        ("laguna.expert_feed_forward_length", Kv::U32(SYN_FFN as u32)),
+        (
+            "laguna.expert_shared_feed_forward_length",
+            Kv::U32(SYN_FFN as u32),
+        ),
+        ("laguna.expert_weights_norm", Kv::Bool(true)),
+        ("laguna.expert_weights_scale", Kv::F32(2.5)),
+        ("laguna.expert_gating_func", Kv::U32(2)),
+        ("laguna.leading_dense_block_count", Kv::U32(1)),
+    ]);
+    kvs
+}
+
+/// One all-zero tensor of the synthetic Laguna file.
+fn zero_tensor(name: String, dims: Vec<u64>) -> (String, Vec<u64>, Vec<f32>) {
+    let len = dims.iter().product::<u64>() as usize;
+    (name, dims, vec![0.0; len])
+}
+
+/// The synthetic Laguna file's feed-forward tensors, all zero: layer 0 dense, layer 1 a mixture of experts.
+fn laguna_ffn_tensors(hd: u64, fd: u64, ed: u64) -> Vec<(String, Vec<u64>, Vec<f32>)> {
+    let mut t = Vec::new();
+    for n in ["ffn_gate", "ffn_up"] {
+        t.push(zero_tensor(format!("blk.0.{n}.weight"), vec![hd, fd]));
+        t.push(zero_tensor(format!("blk.1.{n}_shexp.weight"), vec![hd, fd]));
+        t.push(zero_tensor(
+            format!("blk.1.{n}_exps.weight"),
+            vec![hd, fd, ed],
+        ));
+    }
+    t.push(zero_tensor(
+        "blk.0.ffn_down.weight".to_string(),
+        vec![fd, hd],
+    ));
+    t.push(zero_tensor(
+        "blk.1.ffn_down_shexp.weight".to_string(),
+        vec![fd, hd],
+    ));
+    t.push(zero_tensor(
+        "blk.1.ffn_down_exps.weight".to_string(),
+        vec![fd, hd, ed],
+    ));
+    t.push(zero_tensor(
+        "blk.1.ffn_gate_inp.weight".to_string(),
+        vec![hd, ed],
+    ));
+    t
+}
+
+/// A Laguna file with the lookup-table weights of [`chain_output_gguf_bytes`]: every projection (attention, gates,
+/// experts) is zero, so it emits `chain` in order and then the EOS, through both layers and the paged decoder.
+pub fn laguna_chain_gguf_bytes(chain: &[u32], matrices: Storage) -> Vec<u8> {
+    let vocab = synthetic_gguf_tokens().len();
+    assert!(!chain.is_empty() && chain.iter().all(|&t| (t as usize) < vocab && t > 1));
+    let (h, f) = (SYN_HIDDEN, SYN_FFN);
+    let (hd, fd, vd, ed) = (h as u64, f as u64, vocab as u64, SYN_EXPERTS as u64);
+    let mut next = vec![chain[0]; vocab];
+    for (i, &t) in chain.iter().enumerate() {
+        next[t as usize] = chain.get(i + 1).copied().unwrap_or(1);
+    }
+    let mut embedding = vec![0.0; vocab * h];
+    let mut output = vec![0.0; vocab * h];
+    for t in 0..vocab {
+        embedding[t * h + t] = 1.0;
+        output[next[t] as usize * h + t] = 1.0;
+    }
+    let norm = |name: String, len: usize| (name, vec![len as u64], vec![1.0; len]);
+    let mut t = vec![("token_embd.weight".to_string(), vec![hd, vd], embedding)];
+    // Head counts whose `heads * 32` rows are whole K-quant super-blocks (256).
+    for (i, heads) in [8_u64, 16].into_iter().enumerate() {
+        let q = heads * 32;
+        t.push(norm(format!("blk.{i}.attn_norm.weight"), h));
+        t.push(norm(format!("blk.{i}.ffn_norm.weight"), h));
+        t.push(norm(format!("blk.{i}.attn_q_norm.weight"), 32));
+        t.push(norm(format!("blk.{i}.attn_k_norm.weight"), 32));
+        t.push(zero_tensor(format!("blk.{i}.attn_q.weight"), vec![hd, q]));
+        t.push(zero_tensor(format!("blk.{i}.attn_k.weight"), vec![hd, 64]));
+        t.push(zero_tensor(format!("blk.{i}.attn_v.weight"), vec![hd, 64]));
+        t.push(zero_tensor(
+            format!("blk.{i}.attn_output.weight"),
+            vec![q, hd],
+        ));
+    }
+    t.extend(laguna_ffn_tensors(hd, fd, ed));
+    t.push(norm("output_norm.weight".to_string(), h));
+    t.push(("output.weight".to_string(), vec![hd, vd], output));
+    assemble_with(&laguna_kvs(), t, matrices)
 }

@@ -13,7 +13,7 @@ EMBEDDINGS FIRST because the 2026-10-25 deferral ("only when the Cherry census n
   `embedding_models.rs`), on CPU or CUDA (`LIGHTBULB_EMBEDDING_DEVICE`).
 - No Ollama-shaped route: `grep` for `/api/embed`, `/api/embeddings`, `/api/tags` in `src/` finds nothing (control: the same
   search for `"/v1/embeddings"` finds `openai/mod.rs:28`).
-- Chat serving is GGUF `llama` and `qwen3` only. Every embedding path is new to Lightbulb.
+- Chat serving is GGUF only (`llama`, `qwen3`, `laguna`). Every embedding path is new to Lightbulb.
 
 ## 2. What Fuel can and cannot serve (FINDINGS, not exclusions)
 

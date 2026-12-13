@@ -56,7 +56,7 @@ pub(crate) fn weights_lower_bound(path: &Path) -> Option<u64> {
 }
 
 /// Whether the GGUF at `path` is one lightbulb can serve: it reads, and declares an
-/// architecture with a loader (`llama`, `qwen3`). `qwen35` has none yet (Fuel ROADMAP
+/// architecture with a loader (`llama`, `qwen3`, `laguna`). `qwen35` has none yet (Fuel ROADMAP
 /// F10), and a file that cannot be read cannot be served. Of a split set only shard 1
 /// of a complete set counts (it holds the metadata).
 pub fn gguf_is_servable(path: &Path) -> bool {
@@ -90,21 +90,66 @@ pub(crate) fn gguf_resident_bytes(tensors: impl IntoIterator<Item = (u64, u32)>)
     })
 }
 
+/// GGML type codes Fuel's Laguna loader keeps as stored in a matrix, with each one's block `(elements, bytes)`:
+/// F16, Q4_0, Q8_0, Q3_K, Q4_K, Q5_K, Q6_K, IQ4_NL, IQ3_S, IQ4_XS and BF16.
+const LAGUNA_KEPT: [(u32, u64, u64); 11] = [
+    (1, 1, 2),
+    (GGML_Q4_0, 32, Q4_0_BLOCK_BYTES),
+    (8, 32, 34),
+    (11, 256, 110),
+    (12, 256, 144),
+    (13, 256, 176),
+    (14, 256, 210),
+    (20, 32, 18),
+    (21, 256, 98),
+    (23, 256, 136),
+    (30, 1, 2),
+];
+
+/// Bytes one tensor of a Laguna GGUF occupies once loaded. Matrices keep a type in [`LAGUNA_KEPT`]; the token
+/// embedding, the norms, the router and every other type become f32.
+fn laguna_tensor_bytes(name: &str, elements: u64, ty: u32) -> u64 {
+    let widened = name == "token_embd.weight"
+        || name.ends_with("norm.weight")
+        || name.ends_with("ffn_gate_inp.weight")
+        || name.ends_with(".bias");
+    match LAGUNA_KEPT.iter().find(|k| k.0 == ty) {
+        Some(&(_, block, bytes)) if !widened => elements.div_ceil(block).saturating_mul(bytes),
+        _ => elements.saturating_mul(4),
+    }
+}
+
 /// [`gguf_resident_bytes`] over the tensor directory of the GGUF at `path`, summed over
 /// every shard of a split set; `None` when a directory cannot be read.
 fn gguf_resident_bytes_of(path: &Path) -> Option<u64> {
     let files = super::gguf_shards::shard_set(path)
         .ok()?
         .unwrap_or_else(|| vec![path.to_path_buf()]);
+    let laguna = files
+        .first()
+        .and_then(|f| crate::gguf::Content::read(f).ok())
+        .and_then(|c| crate::gguf::detect_architecture(c.metadata()).ok())
+        == Some(crate::gguf::GgufArchitecture::Laguna);
     files.iter().try_fold(0u64, |sum, f| {
         let content = crate::gguf::Content::read(f).ok()?;
         let infos = content.lightning_tensor_infos().ok()?;
-        let bytes = gguf_resident_bytes(infos.iter().map(|t| {
-            (
-                t.dimensions.iter().fold(1u64, |n, d| n.saturating_mul(*d)),
-                t.tensor_type,
+        let elements = |d: &[u64]| d.iter().fold(1u64, |n, d| n.saturating_mul(*d));
+        // Only shard 1 of a split set declares the architecture.
+        let bytes = if laguna {
+            infos.iter().fold(0u64, |n, t| {
+                n.saturating_add(laguna_tensor_bytes(
+                    &t.name,
+                    elements(&t.dimensions),
+                    t.tensor_type,
+                ))
+            })
+        } else {
+            gguf_resident_bytes(
+                infos
+                    .iter()
+                    .map(|t| (elements(&t.dimensions), t.tensor_type)),
             )
-        }));
+        };
         Some(sum.saturating_add(bytes))
     })
 }
@@ -213,7 +258,7 @@ pub(crate) fn kv_pool_bytes(shape: KvShape, max_batch_size: usize, context_lengt
 }
 
 /// KV geometry from a GGUF's own metadata, for the architectures whose KV
-/// exists in every layer (`llama`, `qwen3`). `None` for anything else
+/// exists in every layer (`llama`, `qwen3`, `laguna`). `None` for anything else
 /// (including the hybrid `qwen35`, whose KV budget is L4) and for any key that
 /// is missing or not a scalar: no figure means no KV term, never a refusal.
 fn kv_shape_of_gguf(content: &crate::gguf::Content) -> Option<KvShape> {
@@ -222,7 +267,8 @@ fn kv_shape_of_gguf(content: &crate::gguf::Content) -> Option<KvShape> {
     let arch = match crate::gguf::detect_architecture(md).ok()? {
         GgufArchitecture::Llama => "llama",
         GgufArchitecture::Qwen3 => "qwen3",
-        GgufArchitecture::Qwen35 | GgufArchitecture::Laguna => return None,
+        GgufArchitecture::Laguna => return laguna_kv_shape(md),
+        GgufArchitecture::Qwen35 => return None,
     };
     let key = |k: &str| metadata_u64(md, &format!("{arch}.{k}"));
     let heads = key("attention.head_count").ok().filter(|h| *h > 0)?;
@@ -230,6 +276,17 @@ fn kv_shape_of_gguf(content: &crate::gguf::Content) -> Option<KvShape> {
         layers: key("block_count").ok()?,
         kv_heads: key("attention.head_count_kv").unwrap_or(heads),
         head_dim: gguf_head_dim(arch, heads, key)?,
+    })
+}
+
+/// Laguna's KV geometry: the query head count differs per layer (`attention.head_count` is an array), but every
+/// layer, full or sliding, keeps `head_count_kv` x `key_length` per token in the pool.
+fn laguna_kv_shape(md: &std::collections::HashMap<String, crate::gguf::Value>) -> Option<KvShape> {
+    let key = |k: &str| crate::gguf::metadata_u64(md, &format!("laguna.{k}")).ok();
+    Some(KvShape {
+        layers: key("block_count")?,
+        kv_heads: key("attention.head_count_kv")?,
+        head_dim: key("attention.key_length")?,
     })
 }
 
@@ -713,6 +770,50 @@ mod tests {
         ("attention.head_count_kv", 8),
         ("embedding_length", 4096),
     ];
+
+    /// Laguna keeps its K-quant matrices as stored, so counting them as f32 (the rule for the other loaders)
+    /// would put a Q4_K_M file at about seven times its size. The embedding, norms and router are widened.
+    #[test]
+    fn laguna_counts_kept_matrices_as_stored_and_widens_the_rest() {
+        // Q4_K (12): 144 bytes per 256 elements.
+        assert_eq!(laguna_tensor_bytes("blk.0.attn_q.weight", 512, 12), 288);
+        assert_eq!(
+            laguna_tensor_bytes("blk.1.ffn_up_exps.weight", 512, 12),
+            288
+        );
+        for name in [
+            "token_embd.weight",
+            "blk.0.attn_norm.weight",
+            "blk.1.ffn_gate_inp.weight",
+            "blk.1.exp_probs_b.bias",
+        ] {
+            assert_eq!(laguna_tensor_bytes(name, 512, 12), 2048, "{name}");
+        }
+        // Q8_1 (9) has no kept form.
+        assert_eq!(laguna_tensor_bytes("blk.0.attn_q.weight", 512, 9), 2048);
+    }
+
+    #[test]
+    fn the_kv_shape_of_a_laguna_gguf_comes_from_its_shared_kv_heads() {
+        let dir = tempfile::tempdir().unwrap();
+        let laguna = gguf_with_meta(
+            dir.path(),
+            "laguna",
+            &[
+                ("block_count", 40),
+                ("attention.head_count_kv", 8),
+                ("attention.key_length", 128),
+            ],
+        );
+        assert_eq!(
+            kv_shape(&laguna),
+            Some(KvShape {
+                layers: 40,
+                kv_heads: 8,
+                head_dim: 128
+            })
+        );
+    }
 
     #[test]
     fn the_kv_pool_is_the_engines_blocks_times_k_and_v_for_every_layer() {

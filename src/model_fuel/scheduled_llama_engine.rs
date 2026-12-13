@@ -43,6 +43,7 @@ use std::sync::mpsc::Receiver;
 use anyhow::Result;
 
 use fuel_model_llama::LlamaModel;
+use fuel_transformers::models::lazy_laguna::LagunaModel;
 use fuel_transformers::models::lazy_llama_full::LlamaEosToks;
 use fuel_transformers::models::lazy_quantized_llama::QuantizedLlama3Model;
 use fuel_transformers::models::lazy_quantized_qwen3::QuantizedQwen3Model;
@@ -83,6 +84,7 @@ enum ServingDriverInner<'m> {
     F32(FuelPagedSchedulerDriver<'m, LlamaModel>),
     QuantizedGguf(FuelPagedSchedulerDriver<'m, QuantizedLlama3Model>),
     QuantizedGgufQwen3(FuelPagedSchedulerDriver<'m, QuantizedQwen3Model>),
+    QuantizedGgufLaguna(FuelPagedSchedulerDriver<'m, LagunaModel>),
 }
 
 /// Enum-dispatch over the concrete `DecodeModel` types `ModelRunner::start`'s
@@ -302,6 +304,9 @@ impl<'m> ServingDriver<'m> {
             ServingDriverInner::QuantizedGgufQwen3(d) => {
                 d.try_admit(prompt, max_new, temperature, seed, extras)
             }
+            ServingDriverInner::QuantizedGgufLaguna(d) => {
+                d.try_admit(prompt, max_new, temperature, seed, extras)
+            }
         }
     }
 
@@ -345,6 +350,9 @@ impl<'m> ServingDriver<'m> {
                 d.try_admit_sharing_prefix(prefix, prompt, max_new, temperature, seed, extras)
             }
             ServingDriverInner::QuantizedGgufQwen3(d) => {
+                d.try_admit_sharing_prefix(prefix, prompt, max_new, temperature, seed, extras)
+            }
+            ServingDriverInner::QuantizedGgufLaguna(d) => {
                 d.try_admit_sharing_prefix(prefix, prompt, max_new, temperature, seed, extras)
             }
         };
@@ -404,6 +412,7 @@ impl<'m> ServingDriver<'m> {
             ServingDriverInner::F32(d) => d.register_prefix(donor, blocks),
             ServingDriverInner::QuantizedGguf(d) => d.register_prefix(donor, blocks),
             ServingDriverInner::QuantizedGgufQwen3(d) => d.register_prefix(donor, blocks),
+            ServingDriverInner::QuantizedGgufLaguna(d) => d.register_prefix(donor, blocks),
         }
     }
 
@@ -552,6 +561,7 @@ impl<'m> ServingDriver<'m> {
             ServingDriverInner::F32(d) => d.kv_free_blocks(),
             ServingDriverInner::QuantizedGguf(d) => d.kv_free_blocks(),
             ServingDriverInner::QuantizedGgufQwen3(d) => d.kv_free_blocks(),
+            ServingDriverInner::QuantizedGgufLaguna(d) => d.kv_free_blocks(),
         }
     }
 
@@ -585,6 +595,7 @@ impl<'m> ServingDriver<'m> {
             ServingDriverInner::F32(d) => d.release_prefix(prefix),
             ServingDriverInner::QuantizedGguf(d) => d.release_prefix(prefix),
             ServingDriverInner::QuantizedGgufQwen3(d) => d.release_prefix(prefix),
+            ServingDriverInner::QuantizedGgufLaguna(d) => d.release_prefix(prefix),
         }
     }
 
@@ -667,6 +678,7 @@ impl<'m> SchedulerDriver for ServingDriver<'m> {
             ServingDriverInner::F32(d) => d.step(),
             ServingDriverInner::QuantizedGguf(d) => d.step(),
             ServingDriverInner::QuantizedGgufQwen3(d) => d.step(),
+            ServingDriverInner::QuantizedGgufLaguna(d) => d.step(),
         };
         self.retain_ready_prefixes();
         out
@@ -677,6 +689,7 @@ impl<'m> SchedulerDriver for ServingDriver<'m> {
             ServingDriverInner::F32(d) => d.take_step_logprobs(),
             ServingDriverInner::QuantizedGguf(d) => d.take_step_logprobs(),
             ServingDriverInner::QuantizedGgufQwen3(d) => d.take_step_logprobs(),
+            ServingDriverInner::QuantizedGgufLaguna(d) => d.take_step_logprobs(),
         }
     }
 
@@ -685,6 +698,7 @@ impl<'m> SchedulerDriver for ServingDriver<'m> {
             ServingDriverInner::F32(d) => d.is_eos(token),
             ServingDriverInner::QuantizedGguf(d) => d.is_eos(token),
             ServingDriverInner::QuantizedGgufQwen3(d) => d.is_eos(token),
+            ServingDriverInner::QuantizedGgufLaguna(d) => d.is_eos(token),
         }
     }
 
@@ -693,6 +707,7 @@ impl<'m> SchedulerDriver for ServingDriver<'m> {
             ServingDriverInner::F32(d) => d.reap_finished(),
             ServingDriverInner::QuantizedGguf(d) => d.reap_finished(),
             ServingDriverInner::QuantizedGgufQwen3(d) => d.reap_finished(),
+            ServingDriverInner::QuantizedGgufLaguna(d) => d.reap_finished(),
         };
         for (id, _) in &reaped {
             self.mirror_departure(*id);
@@ -705,6 +720,7 @@ impl<'m> SchedulerDriver for ServingDriver<'m> {
             ServingDriverInner::F32(d) => d.has_active_sessions(),
             ServingDriverInner::QuantizedGguf(d) => d.has_active_sessions(),
             ServingDriverInner::QuantizedGgufQwen3(d) => d.has_active_sessions(),
+            ServingDriverInner::QuantizedGgufLaguna(d) => d.has_active_sessions(),
         }
     }
 
@@ -719,6 +735,7 @@ impl<'m> SchedulerDriver for ServingDriver<'m> {
             ServingDriverInner::F32(d) => d.set_priority(id, priority),
             ServingDriverInner::QuantizedGguf(d) => d.set_priority(id, priority),
             ServingDriverInner::QuantizedGgufQwen3(d) => d.set_priority(id, priority),
+            ServingDriverInner::QuantizedGgufLaguna(d) => d.set_priority(id, priority),
         }
     }
 }

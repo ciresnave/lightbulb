@@ -397,6 +397,22 @@ async fn a_nan_logit_row_fails_a_default_sampling_request_instead_of_picking_a_t
     }
 }
 
+/// ROADMAP I1: a Laguna GGUF is served. The file's model is a lookup table (every projection zero), so the answer
+/// is the chain, token by token, then the EOS: tokenizer, load, both layer kinds, the mixture-of-experts layer and
+/// the paged KV decode all have to run for the text and the stop to come out. Q4_K keeps the expert stacks whole
+/// (Fuel's stacked path), F32 splits them.
+#[tokio::test]
+async fn a_synthetic_laguna_gguf_is_served() {
+    for storage in [gguf_writer::Storage::F32, gguf_writer::Storage::Q4K] {
+        // `&`, `'`, `(`, `)`, `*` in the synthetic vocabulary.
+        let gguf = gguf_writer::laguna_chain_gguf_bytes(&[7, 8, 9, 10, 11], storage);
+        let bytes = post_chat_gguf(gguf, chat_body(16, serde_json::json!({}))).await;
+        let v: serde_json::Value = serde_json::from_slice(&bytes).expect("response was not JSON");
+        assert_eq!(v["choices"][0]["message"]["content"], "&'()*", "{v}");
+        assert_eq!(v["choices"][0]["finish_reason"], "stop", "{v}");
+    }
+}
+
 /// The same request streamed: each token chunk carries its own entry, from the real driver through the runner and
 /// the SSE handler (not a stub on any hop).
 #[tokio::test]
