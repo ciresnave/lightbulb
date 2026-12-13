@@ -404,19 +404,20 @@ impl<T: Clone> ConnectionPool<T> {
         }
     }
 
-    /// Get a connection from pool or create new one.
+    /// An idle connection if there is one, otherwise a new one from `create`.
+    ///
+    /// `max_size` does not limit how many connections are out at once. The only
+    /// errors are the ones `create` returns.
     pub fn get<F>(&self, create: F) -> Result<T, String>
     where
         F: FnOnce() -> Result<T, String>,
     {
-        let mut pool = self.connections.lock().unwrap();
+        // Unlock before `create`, which may be slow or use the pool itself.
+        let idle = self.connections.lock().unwrap().pop();
 
-        if let Some(conn) = pool.pop() {
-            Ok(conn)
-        } else if pool.len() < self.max_size {
-            create()
-        } else {
-            Err("Connection pool exhausted".to_string())
+        match idle {
+            Some(conn) => Ok(conn),
+            None => create(),
         }
     }
 
@@ -687,6 +688,27 @@ mod tests {
         // Reuse from pool
         let reused = pool.get(|| Ok("new_conn".to_string())).unwrap();
         assert!(reused == "conn1" || reused == "conn2");
+    }
+
+    #[test]
+    fn test_connection_pool_max_size_limits_only_idle_connections() {
+        // Nothing is kept idle, and `get` still creates.
+        let empty: ConnectionPool<u32> = ConnectionPool::new(0);
+        assert_eq!(empty.get(|| Ok(1)), Ok(1));
+        empty.return_connection(1);
+        assert_eq!(empty.stats().available, 0);
+
+        // More connections out than `max_size` is not an error.
+        let pool: ConnectionPool<u32> = ConnectionPool::new(1);
+        assert_eq!(pool.get(|| Ok(1)), Ok(1));
+        assert_eq!(pool.get(|| Ok(2)), Ok(2));
+        pool.return_connection(1);
+        pool.return_connection(2);
+        assert_eq!(pool.stats().available, 1);
+
+        // A failure to create comes back to the caller.
+        let failed = empty.get(|| Err("refused".to_string()));
+        assert_eq!(failed, Err("refused".to_string()));
     }
 
     #[test]
