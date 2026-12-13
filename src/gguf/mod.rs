@@ -1798,8 +1798,6 @@ pub(crate) enum GgufArchitecture {
     /// hybrid `PagedDecodeModel` from Fuel, ROADMAP F10).
     Qwen35,
     /// Poolside Laguna: mixture of experts with full and sliding-window layers.
-    /// Recognised so the refusal can say why; no loader exists yet (it needs a
-    /// `PagedDecodeModel` for Laguna from Fuel, ROADMAP I1).
     Laguna,
 }
 
@@ -1824,7 +1822,7 @@ pub(crate) fn detect_architecture(metadata: &HashMap<String, Value>) -> Result<G
         "laguna" => Ok(GgufArchitecture::Laguna),
         other => bail!(
             "this GGUF declares `general.architecture = {other:?}`, which lightbulb does not \
-             yet serve. Supported: `llama`, `qwen3`."
+             yet serve. Supported: `llama`, `qwen3`, `laguna`."
         ),
     }
 }

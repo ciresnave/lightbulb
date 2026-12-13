@@ -25,15 +25,7 @@ pub(super) fn serve_gguf(
         Ok(GgufArchitecture::Qwen35) => {
             load_failed(model_path, qwen35_unserved(content.metadata()), rx)
         }
-        Ok(GgufArchitecture::Laguna) => load_failed(
-            model_path,
-            anyhow::anyhow!(
-                "this GGUF declares `general.architecture = \"laguna\"`, which lightbulb does \
-                 not yet serve: Fuel has the Laguna model and GGUF loader but no paged decoder \
-                 for it (ROADMAP I1). Supported: `llama`, `qwen3`."
-            ),
-            rx,
-        ),
+        Ok(GgufArchitecture::Laguna) => serve_gguf_laguna(model_path, context_length, config, rx),
         Err(e) => load_failed(model_path, e, rx),
     }
 }
@@ -85,6 +77,30 @@ pub(super) fn serve_gguf_qwen3(
         loaded.tokenizer,
         rx,
         ServingDriverInner::QuantizedGgufQwen3,
+    );
+}
+
+/// The Laguna half of [`serve_gguf`] — see [`serve_gguf_llama`].
+pub(super) fn serve_gguf_laguna(
+    model_path: &Path,
+    context_length: usize,
+    config: BatchedServeConfig,
+    rx: Receiver<InferenceJob>,
+) {
+    let loaded = match super::super::loader_gguf_laguna::load_quantized_laguna_gguf(model_path) {
+        Ok(l) => l,
+        Err(e) => return load_failed(model_path, e, rx),
+    };
+    println!("Fuel model loaded at {}", model_path.display());
+    let eos_ids = eos_ids_from(loaded.eos.as_ref());
+    run_batched(
+        &loaded.model,
+        config,
+        eos_ids,
+        context_length,
+        loaded.tokenizer,
+        rx,
+        ServingDriverInner::QuantizedGgufLaguna,
     );
 }
 

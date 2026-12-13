@@ -109,8 +109,8 @@ pub(crate) fn bos_eos_from_metadata(
         })
         .map(LlamaEosToks::Single);
 
-    // Laguna ends a turn with a second id, `eot_token_id`, as well as EOS. No
-    // Laguna loader exists yet (ROADMAP I1); this is what it will read.
+    // Laguna ends a turn with a second id, `eot_token_id`, as well as EOS
+    // (read by `loader_gguf_laguna.rs`).
     let is_laguna = matches!(
         content.metadata().get("general.architecture"),
         Some(Value::String(s)) if s == "laguna"
