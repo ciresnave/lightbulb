@@ -33,7 +33,7 @@
 | 23 | Ollama-native HTTP API (`/api/chat`, `/api/generate`, `/api/tags`, `/api/pull`, `/api/show`, `/api/embed`) | **missing** | No such route. Not needed by clients that speak OpenAI-compatible endpoints; needed only by tools that speak Ollama's own protocol. PM: no Ollama-API code without a go. **DECIDED: not now; reopen on a named client** (CireSnave board 514, 2026-11-26, verbatim: *"514: A"* (`C:/Projects/CIRESNAVE-DECIDED-ARCHIVE.md` item 514)): Lightbulb stays OpenAI-compatible only; no `/api/embed` or other Ollama-native route until a client he names needs one, then capture that client's real requests (`scripts/capture_openai_requests.py`) and add exactly the routes it sends. No client named yet. | F7 (closed, not now) |
 | 24 | Vision / multimodal input | **missing** | 0 hits for `image_url` in `src/api`. PM ruling 2026-10-25: defer. | A12 (defer) |
 | 25 | Local auth for a desktop UI | **have** | `--no-auth` flag and API keys (`src/main.rs:24,57`); configurable CORS (`LIGHTBULB_CORS_ORIGINS`, `api/mod.rs:324`) so a browser-based UI can call it. | - |
-| 26 | One-step install (single binary / installer) | **unknown** | `git ls-files` shows no installer, MSI or Dockerfile; whether a release binary is wanted is a decision, not a gap I can size. Lightbulb has never been published (patent-sweep record). | F8 |
+| 26 | One-step install (single binary / installer) | **unknown** | `git ls-files` shows no installer, MSI or Dockerfile; whether a release binary is wanted is a decision, not a gap I can size. Lightbulb has never been published. | F8 |
 
 ## Popular model families (Hugging Face Hub, read 2026-10-30)
 

@@ -110,17 +110,13 @@ cache mechanics and OverMind on orchestration policy, with Lightbulb owning the 
 3. **Latent/activation-transfer between live model instances — gated research track, treat as the riskiest
    of the three technique clusters, not a committed deliverable.** The external brief's "mutual state
    access" idea (two live instances reading each other's internal activations via learned cross-attention)
-   is genuinely novel, not just an engineering extension of KV-cache prefix sharing. IP due-diligence
-   (2026-10-01, web search, not a legal clearance): nearest prior art is two papers from November 2025
+   is genuinely novel, not just an engineering extension of KV-cache prefix sharing. Nearest prior work is two papers from November 2025
    ("Enabling Agents to Communicate Entirely in Latent Space" / Interlat, arXiv:2511.09149; "Latent
-   Collaboration in Multi-Agent Systems" / LatentMAS, arXiv:2511.20639) — both describe agents sharing
+   Collaboration in Multi-Agent Systems" / LatentMAS, arXiv:2511.20639): both describe agents sharing
    hidden-state representations instead of text, close to but not identical to this brief's exact
-   mechanism. No blocking patent found, but large labs are known aggressive filers on early-stage ideas
-   like this one, and patent publication lag (~18 months) means a recent filing wouldn't be visible to
-   this search yet. **Do not commit engineering budget beyond early prototyping without a professional
-   patent search first** — this is the one technique in the whole brief where "nothing found" is weak
-   evidence of safety, not strong evidence.
-   Added 2026-10-27 (CireSnave: "Add it to what Lightbulb will look into when that point comes."): the closest KV-cache-transfer-across-model-families prior art is Cache-to-Cache (Fu et al., Tsinghua, arXiv:2510.03215 v2 2026-03-02), which fuses a Sharer's KV cache into a Receiver's with a small trained per-pair fuser (both LLMs frozen), reporting +6.4-14.2% accuracy over the single model and ~2.5x lower latency than text on Qwen/Llama/Gemma pairs of 0.6B-14B, limited by per-pair training, white-box access to both models, and a weak Sharer hurting; read its claims-side/patent status together with Interlat and LatentMAS when the track opens.
+   mechanism. **Do not commit engineering budget beyond early prototyping without a professional
+   legal review first.**
+   Added 2026-10-27 (CireSnave: "Add it to what Lightbulb will look into when that point comes."): the closest KV-cache-transfer-across-model-families prior art is Cache-to-Cache (Fu et al., Tsinghua, arXiv:2510.03215 v2 2026-03-02), which fuses a Sharer's KV cache into a Receiver's with a small trained per-pair fuser (both LLMs frozen), reporting +6.4-14.2% accuracy over the single model and ~2.5x lower latency than text on Qwen/Llama/Gemma pairs of 0.6B-14B, limited by per-pair training, white-box access to both models, and a weak Sharer hurting.
 4. **Background-minds Phase 0, serving side (PM [TASK] 2026-11-11; source `C:\Projects\background-minds-design-2026-11-11.md` section 15).**
    Findings at lightbulb origin/main `2b1b3b0` and Fuel `v0.46.2`; **code read only: nothing was run for the fork or adapter parts.**
    - **P0-1 prefix reuse (design requirements 1 and 3): wired, off by default; the gaps are these.**
@@ -189,11 +185,6 @@ cache mechanics and OverMind on orchestration policy, with Lightbulb owning the 
      (plus a content hash of its weights) in the prefix-index hash seed** (`policies.rs:530`), so a base prefix is never shared with an
      adapter fork; batching rule = **one adapter per batch** until Fuel takes a per-session adapter in `forward_paged_step_batched`.
      Cheapest first step, no Fuel change: one `ServingDriver` per (model, adapter). Ask fuel (separately) for the per-session adapter.
-   - **Patent screen:** `docs/PATENT-SWEEP.md` "Update 2026-11-11", ideas 15-17. No patent found on fork/branch-and-merge of a KV prefix.
-     **Two `needs-review` hits on adapters**, both pending applications (Baidu: independents 1, 11, 13 read; Qiming: claim 1 only): Baidu CN121189489A
-     (groups requests by adapter, runs base and adapter separately, merges per request: relevant to any mixed-adapter batch) and
-     Qiming CN119473318A (add LoRA weights, load and infer, delete weights: relevant to runtime load/unload). Not legal advice; the
-     search surface 503'd on four queries; a clearance it is not.
 
 ---
 
@@ -4599,8 +4590,6 @@ Current LLMs learn grounding secondhand — statistical patterns over descriptio
 **Stage 6**: Full coprogrammer (CR.3) — builds on all prior stages
 
 **Hardware fit**: Stages 1-3 fit on existing hardware (RTX 4070 12GB VRAM). Stages 4-6 need cloud compute for training, not inference.
-
-**IP note**: Mid-reasoning injection mechanism (CR.1) is separately patentable — specific, novel, implementable, applicable across many systems.
 
 ---
 

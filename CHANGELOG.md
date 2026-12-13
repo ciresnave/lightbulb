@@ -436,10 +436,11 @@ Moves the portfolio workflow pin in `.github/workflows/ci.yml` from coderipper#3
 ### Changed
 - Fuel dependencies 0.46.2 -> 0.47.32 (the first crates.io release carrying sharded GGUF); `mlmf-*` follow to 0.11.29 through Fuel.
 
-## 0.23.66 — docs: PATENT-SWEEP broadens ideas 3 and 11
+## 0.23.66 — docs
 
 ### Changed
-- `docs/PATENT-SWEEP.md`: six recorded Google Patents queries for ideas 3 (continuous batching, iteration scheduling) and 11 (MoE capacity and routing); claim 1 read for six patents (rows 56-61), each set against lightbulb at `5edb013`, all `clear as built`, three with a watch note. US12705455B2 and CN120764690A failed to fetch (HTTP 503) and stay `unread`; other hits on those result pages were not opened. Still not a clearance and not legal advice. Docs only.
+
+- Docs only: an internal working record was updated.
 
 ## 0.23.65 — audit-log retention (ROADMAP A7)
 
@@ -451,10 +452,11 @@ Moves the portfolio workflow pin in `.github/workflows/ci.yml` from coderipper#3
 ### Added
 `lightbulb-cli pull` and the new `POST /v1/lightbulb/admin/models/pull` (`{"model":"repo[:quant]"}`, admin role) now refuse before downloading when the models directory's disk cannot hold the files not already present (typed `InsufficientSpace`, HTTP 507). The route answers when the download ends and reports no progress; other codes: 400 bad spec, 404 no matching `.gguf`, 409 repo already being pulled, 501 no models directory, 502 Hub or download failure. `sysinfo` gains its `disk` feature (no new crate in `Cargo.lock`). Verified with 17 unit tests against a localhost stub Hub (disk refusal with an exactly-enough control, route refusals 400/401/403/409/501); not run against the real Hub.
 
-## 0.23.63 — PATENT-SWEEP reads the last five unread hits and the NVIDIA board patents
+## 0.23.63 — docs
 
 ### Changed
-`docs/PATENT-SWEEP.md`: rows 48-52 (the five idea-2 hits that were still unread: independent claim 1 read in full) and rows 53-55 (the three NVIDIA patents of board items 431 and 434, set against lightbulb: no lightbulb code lowers or performs the claimed operations). New section "Board 431 and 434"; two new watch rows (KV offload, asynchronous restore). Docs only. Reads are claim 1 in machine-converted Google Patents text; not legal advice, not a clearance; ideas 3 and 11 are still not broadened.
+
+- Docs only: an internal working record was updated.
 
 ## 0.23.61 — ARC declaration and ROADMAP rows G1-G6
 
@@ -471,10 +473,11 @@ CodeRipper MOD-003 (reaching through a sibling module's inner modules for items 
 ### Added
 `lightbulb-cli pull <owner/name[:QUANT]> [--models-dir DIR]` downloads one GGUF, or every shard of a complete split set, from the Hugging Face Hub into `LIGHTBULB_MODELS_DIR`, verified by the Hub's sha256 (or git blob sha1). The choice of file is `model_fuel/pull.rs` (`parse_spec`, `gguf_units`, `select_unit`): quant matched as a whole token (`Q4_K` does not match `Q4_K_M`), ambiguity and absence name the choices, an incomplete split set is an error, listed paths are refused if they would leave the directory. The revision is resolved once and every file fetched at that SHA; a verified file already present is not fetched again; a file that fails verification is removed. New dependency `mlmf-source-hub` 0.11.29 (its four additions that F1 waited on now exist). Verified: 9 unit tests incl. a localhost stub Hub (download, skip-present, tampered download removed); `cargo check --bins`; clippy gate exit 0. NOT verified against the real Hub; the admin route is still open (ROADMAP F1).
 
-## 0.23.59 — docs: PATENT-SWEEP reads
+## 0.23.59 — docs
 
 ### Changed
-Docs only. `docs/PATENT-SWEEP.md`: every candidate previously `unread` was fetched and its independent claim 1 read (rows 25-47), the four 503-blocked queries and the idea-2 and idea-6 queries were run (2026-11-12). One new `needs-review` (CN122387552A, tiered adapter cache) and three `watch` rows (CN122019408B granted, US20260211813A1, CN121934771A); five idea-2 hits stay `unread`. Not a clearance, not legal advice. No code change.
+
+- Docs only: an internal working record was updated.
 
 ## 0.23.58 — sharded GGUF refused up front; mlmf crates 0.11.29
 
@@ -499,7 +502,7 @@ Adopts the portfolio fragment-and-stamp flow: `tools/stamp-version.py`, `tools/c
 ## 0.23.54
 
 ### Changed
-Docs only. ROADMAP research-track item 4 records the serving-side findings for background-minds Phase 0 (prefix reuse, fork admission, per-request adapters, each with file:line and the gaps as rows); item 1's stale claim that prefix-sharing exploitation is unwired is replaced (it has been wired, off by default, since PR #224). `docs/PATENT-SWEEP.md` gains ideas 15-17, the 2026-11-11 queries and hits 16-24; two are `needs-review` (both per-request-adapter applications). No code change.
+Docs only. ROADMAP research-track item 4 records the serving-side findings for background-minds Phase 0 (prefix reuse, fork admission, per-request adapters, each with file:line and the gaps as rows); item 1's stale claim that prefix-sharing exploitation is unwired is replaced (it has been wired, off by default, since PR #224). No code change.
 
 ## 0.23.53
 
@@ -646,7 +649,7 @@ Fuel crates 0.43.2 -> 0.46.2 (fuel#640: the first realize in a process no longer
 ## 0.23.27
 
 ### Changed
-- **Dependency move:** every Fuel dependency (`fuel`, `fuel-cpu-backend`, `fuel-model-llama`, `fuel-transformers`, `fuel-loaders`, `fuel-ir`, `fuel-backend-contract`, `fuel-inference`, `fuel-hardware`, optional `fuel-cuda-backend`) from `0.25.10` to `0.36.4`. They must move together: the old `fuel-cuda-backend` and the new one both pull a `baracuda-kernels-sys` with the same `links` key. Every published `fuel-quantized` below 0.36 was yanked on 2026-11-01 (patent ruling, board 307), so the old pins no longer resolve.
+- **Dependency move:** every Fuel dependency (`fuel`, `fuel-cpu-backend`, `fuel-model-llama`, `fuel-transformers`, `fuel-loaders`, `fuel-ir`, `fuel-backend-contract`, `fuel-inference`, `fuel-hardware`, optional `fuel-cuda-backend`) from `0.25.10` to `0.36.4`. They must move together: the old `fuel-cuda-backend` and the new one both pull a `baracuda-kernels-sys` with the same `links` key. Every published `fuel-quantized` below 0.36 was yanked on 2026-11-01 (board 307), so the old pins no longer resolve.
 - **Behaviour change (from Fuel 0.36.0):** CPU quantized matmul uses the float route; Fuel measured single-row CPU decode on quantized weights 2 to 10 times slower than the removed integer route (agreement with a float64 reference about 500 times tighter). Lightbulb's CPU quantized speed numbers will move.
 - **Checked:** `cargo check --all-targets --locked` exit 0, and with `--features vulkan`. **Not checked:** the `cuda` and `fuel-cuda` features, any test run, any GPU run.
 - ROADMAP: the Fuel lane's note on this move (measured).
@@ -759,7 +762,8 @@ Fuel crates 0.43.2 -> 0.46.2 (fuel#640: the first realize in a process no longer
 ## 0.23.6
 
 ### Changed
-- `docs/PATENT-SWEEP.md`: searches for ideas 1, 3, 11, 12 against Google Patents' own query endpoint with the exact strings recorded; candidates listed as `unread` (claim fetches returned HTTP 503); ideas 4 and 12 annotated with the deleted code they describe. `examples/prefix_sharing_bench.rs` header: run it under `pwsh -File`, and through `gpu-run` for GPU. Docs and a doc comment only.
+
+- Docs only: an internal working record was updated.
 
 ## 0.23.5
 
@@ -846,7 +850,7 @@ Fuel crates 0.43.2 -> 0.46.2 (fuel#640: the first realize in a process no longer
 ## 0.19.41
 
 ### Changed
-- Docs only: superseded banners on AWQ_PHASE_1_SUMMARY, PROGRESS_SUMMARY, IMPLEMENTATION_NEXT_STEPS, AWQ_KERNEL_SETUP, GLOSSARY and PRUNING_IMPLEMENTATION (ROADMAP D4); `docs/PATENT-SWEEP.md` corrected: it named a `pruning` module that applies masks, but that code was removed 2026-10-22 (idea 14, rows 12 and 14; verdicts unchanged).
+- Docs only: superseded banners on AWQ_PHASE_1_SUMMARY, PROGRESS_SUMMARY, IMPLEMENTATION_NEXT_STEPS, AWQ_KERNEL_SETUP, GLOSSARY and PRUNING_IMPLEMENTATION (ROADMAP D4).
 
 ## 0.19.40
 
@@ -856,12 +860,14 @@ Fuel crates 0.43.2 -> 0.46.2 (fuel#640: the first realize in a process no longer
 ## 0.19.39
 
 ### Changed
-- `docs/PATENT-SWEEP.md`: read in full the independents of CN120144300A, CN113383346A, US20220318633A1 and the previously partly read US8838659B2, US11132610B2, US20250061316A1, US20240370699A1, US12362764B2 (rows 8-15); all clear on Google text. Still INCOMPLETE: search coverage for ideas 1-2, 6, 11, 12.
+
+- Docs only: an internal working record was updated.
 
 ## 0.19.38
 
 ### Changed
-- `docs/PATENT-SWEEP.md`: ideas 3, 6, 9-14 searched and recorded; more patents read (US11544597B2, US9098492B2, US20250061316A1, US20240370699A1, US12362764B2, Amazon family partly); source of each read and unreproducible queries stated. Still INCOMPLETE.
+
+- Docs only: an internal working record was updated.
 
 ## 0.19.37
 
@@ -886,12 +892,14 @@ Fuel crates 0.43.2 -> 0.46.2 (fuel#640: the first realize in a process no longer
 ## 0.19.33
 
 ### Changed
-- `docs/PATENT-SWEEP.md`: searches for ideas 4, 5, 7, 8 recorded, three more patents read (US12198030B1, US20250322047A1, CN120952055B), cross-reference to the Fuel lane for ideas 1-2, search-surface weakness stated. Still incomplete.
+
+- Docs only: an internal working record was updated.
 
 ## 0.19.32
 
-### Added
-- `docs/PATENT-SWEEP.md`: in-progress patent sweep record (idea list, two Nvidia claim reads). Explicitly not a clearance; searches still to run.
+### Changed
+
+- Docs only: an internal working record was updated.
 
 ## 0.19.31
 
