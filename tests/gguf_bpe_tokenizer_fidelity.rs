@@ -428,6 +428,24 @@ fn a_byte_level_ggufs_rebuilt_tokenizer_matches_the_checkpoints_own_ids() {
                 ));
             }
         }
+        // These two references prefix BOS themselves, so the ids with special
+        // tokens on must match as well. The DeepSeek references leave BOS to
+        // `tokenizer_config.json`, so their `tokenizer.json` cannot say.
+        if matches!(declared_pre(gguf).as_str(), "laguna" | "llama-bpe") {
+            for case in &all {
+                let got = ours.encode(*case, true).expect("ours").get_ids().to_vec();
+                let want = reference_tok
+                    .encode(*case, true)
+                    .expect("ref")
+                    .get_ids()
+                    .to_vec();
+                if got != want {
+                    diffs.push(format!(
+                        "  {gguf} (special tokens on)\n    {case:?}\n      ours={got:?}\n       ref={want:?}"
+                    ));
+                }
+            }
+        }
         assert_eq!(
             all.len(),
             CASES.len() + RANDOM_CASES,
