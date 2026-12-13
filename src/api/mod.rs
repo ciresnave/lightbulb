@@ -131,8 +131,8 @@ pub struct ApiConfig {
     /// Let a new request splice a live donor's KV blocks for a shared
     /// block-aligned prompt prefix instead of re-prefilling it
     /// ([`crate::engine::model_runner::EngineOptions::prefix_sharing`]).
-    /// Default `false`: not enabled until a measured benchmark shows a win.
-    /// `main.rs` sets it from `LIGHTBULB_PREFIX_SHARING`.
+    /// Default `true`. `main.rs` sets it from `LIGHTBULB_PREFIX_SHARING`
+    /// (`0`/`false`/`off` switch it off).
     pub model_prefix_sharing: bool,
 
     /// Blocks of KV a finished prompt's prefix may keep pinned so a later request can splice it
@@ -263,7 +263,7 @@ impl Default for ApiConfig {
             model_max_batch_size: 8,
             model_context_length: 2048,
             model_max_queue_depth: 32,
-            model_prefix_sharing: false,
+            model_prefix_sharing: true,
             model_prefix_retention_blocks: 0,
             model_allow_oversize: false,
             embedding_device: embedding_models::EmbeddingDevice::Cpu,

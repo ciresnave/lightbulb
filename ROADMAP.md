@@ -119,7 +119,7 @@ cache mechanics and OverMind on orchestration policy, with Lightbulb owning the 
    Added 2026-10-27 (CireSnave: "Add it to what Lightbulb will look into when that point comes."): the closest KV-cache-transfer-across-model-families prior art is Cache-to-Cache (Fu et al., Tsinghua, arXiv:2510.03215 v2 2026-03-02), which fuses a Sharer's KV cache into a Receiver's with a small trained per-pair fuser (both LLMs frozen), reporting +6.4-14.2% accuracy over the single model and ~2.5x lower latency than text on Qwen/Llama/Gemma pairs of 0.6B-14B, limited by per-pair training, white-box access to both models, and a weak Sharer hurting.
 4. **Background-minds Phase 0, serving side (PM [TASK] 2026-11-11; source `C:\Projects\background-minds-design-2026-11-11.md` section 15).**
    Findings at lightbulb origin/main `2b1b3b0` and Fuel `v0.46.2`; **code read only: nothing was run for the fork or adapter parts.**
-   - **P0-1 prefix reuse (design requirements 1 and 3): wired, off by default; the gaps are these.**
+   - **P0-1 prefix reuse (design requirements 1 and 3): wired, on by default since 2026-12-13; the gaps are these.**
      `ServingDriver::try_admit` (`src/model_fuel/scheduled_llama_engine.rs:376`) always runs `prefix_index.lookup` (:402); with the switch on
      (`LIGHTBULB_PREFIX_SHARING`, `src/api/mod.rs:127`, default false at :240; forced off on hybrid models, `memory_shape.rs:87`) it calls
      `try_admit_sharing_or_fallback` (:280): shares `min(hit.blocks, (len-1)/block_size)` whole blocks (:296), `register_prefix` (:328, Fuel
@@ -1537,7 +1537,7 @@ slower per token than contiguous on this hardware), not re-discover.
    "Multi-GPU" section below for why that limit is structural, not an oversight here) — the
    ~10x CPU-measured paged penalty from the original sizing presumably still applies; no new
    number is claimed.
-3. **WIRED, OFF BY DEFAULT (PR #224, 2026-10-24).** Enable with `LIGHTBULB_PREFIX_SHARING=1` (see README). Original plan: wire `BlockPrefixIndex` as the admission-time decision layer: on each new
+3. **WIRED (PR #224, 2026-10-24); on by default since 2026-12-13 (row 6).** Original plan: wire `BlockPrefixIndex` as the admission-time decision layer: on each new
    session, `BlockPrefixIndex::lookup` against recorded donors; on a hit, call
    `PagedSessionScheduler::add_session_sharing_prefix` instead of plain `add_session`;
    `BlockPrefixIndex::record` the donor once prefill completes. Test: two requests sharing an
@@ -1589,8 +1589,12 @@ slower per token than contiguous on this hardware), not re-discover.
    along with the other two arms; no separate Qwen3-specific work was needed once Fuel 0.22.4's
    `PagedDecodeModel` impl for `QuantizedQwen3Model` was confirmed (see slice 1).
 
-6. **OPEN (PM ruling 2026-10-24): measure before enabling by default.** Slice 3 ships behind
-   `LIGHTBULB_PREFIX_SHARING` (default off). Benchmark requests with a long shared prompt prefix
+6. **DONE 2026-12-13: on by default** (pm-kernels go; `LIGHTBULB_PREFIX_SHARING=0` switches it off).
+   Fuel 0.93.0, SmolLM2-135M Q8_0, ~108-token prefix, live donor, 2 sharers x 3 reps: sharer TTFT median
+   14.2 s OFF -> 3.8 s ON on cuda:0 (RTX 4070 Laptop) and 14.1 s -> 3.1 s on CPU; all completions
+   bit-identical OFF vs ON; no-share control 0.993x (CUDA), 1.119x (CPU).
+   Original row (PM ruling 2026-10-24: measure before enabling by default): slice 3 shipped behind
+   `LIGHTBULB_PREFIX_SHARING` (then default off). Benchmark requests with a long shared prompt prefix
    with the switch off vs on (TTFT and tokens/s, CPU and the one local GPU), accounting for
    Fuel's PagedAttn having no fused CUDA kernel (~10x per token measured). Only a measured win
    moves the default; record the numbers with their commit and Fuel version.

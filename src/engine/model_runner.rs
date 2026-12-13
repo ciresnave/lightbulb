@@ -367,14 +367,15 @@ impl std::error::Error for RequestTimeoutError {}
 /// Already batch-shaped, so adding real batching changes the job-draining loop
 /// and the implementations, not this trait.
 
-/// Opt-in engine behaviours for `ModelRunner::start_with_options`. Every
-/// field defaults to OFF; `ModelRunner::start` uses the defaults.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+/// Engine behaviours for `ModelRunner::start_with_options`. Prefix sharing
+/// defaults to ON and every other field to off/0; `ModelRunner::start` uses
+/// the defaults.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EngineOptions {
     /// Splice a live donor's KV blocks into a new request that shares a
     /// block-aligned prompt prefix with it, instead of prefilling the prefix
-    /// again (ROADMAP research-track item 1, slice 3). Off until a measured
-    /// benchmark shows it wins; hit DETECTION (`cache_stats`) runs either way.
+    /// again (ROADMAP research-track item 1, slice 3). Default `true`; hit
+    /// DETECTION (`cache_stats`) runs either way.
     pub prefix_sharing: bool,
     /// Blocks of KV that finished prompts' prefixes may keep pinned for later requests (needs `prefix_sharing`;
     /// 0 = off). Bounded and LRU; evicted first when a live request needs the space.
@@ -384,6 +385,16 @@ pub struct EngineOptions {
     /// limit) and a CPU `WontFit` only warns (free RAM is soft: page cache,
     /// swap, mmap'd weights). See `model_fuel::preflight`.
     pub allow_oversize_model: bool,
+}
+
+impl Default for EngineOptions {
+    fn default() -> Self {
+        Self {
+            prefix_sharing: true,
+            prefix_retention_blocks: 0,
+            allow_oversize_model: false,
+        }
+    }
 }
 
 /// `dtype` asked of `ModelRunner::start` that the Fuel serving path cannot

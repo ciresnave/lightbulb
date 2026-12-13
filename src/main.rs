@@ -113,11 +113,9 @@ async fn run(cli: Cli) -> Result<()> {
         .ok()
         .and_then(|v| v.parse().ok())
         .unwrap_or(32);
-    // Off unless explicitly enabled: not default-on until a measured
-    // benchmark shows the win (ROADMAP research-track item 1, slice 3).
-    let model_prefix_sharing = env::var("LIGHTBULB_PREFIX_SHARING")
-        .map(|v| parse_flag(&v))
-        .unwrap_or(false);
+    // On unless switched off (#227).
+    let model_prefix_sharing =
+        parse_prefix_sharing(env::var("LIGHTBULB_PREFIX_SHARING").ok().as_deref());
     // Off unless explicitly enabled: lets a model load on a GPU that reports
     // it cannot fit (ROADMAP B9). CPU never refuses, so this changes nothing there.
     let model_allow_oversize = env::var("LIGHTBULB_ALLOW_OVERSIZE_MODEL")
@@ -276,8 +274,12 @@ fn scheduler_config_from_env() -> MemoryAwareConfig {
     }
 }
 
-/// `1`/`true`/`yes`/`on` (any case, surrounding whitespace ignored) enable a
-/// flag; anything else -- including an empty or misspelt value -- leaves it off.
+/// `LIGHTBULB_PREFIX_SHARING`: unset = on. A set value is read by [`parse_flag`],
+/// so `0`, `false`, `off`, an empty or a misspelt value all switch sharing off.
+fn parse_prefix_sharing(raw: Option<&str>) -> bool {
+    raw.is_none_or(parse_flag)
+}
+
 /// `LIGHTBULB_PREFIX_RETENTION_BLOCKS`: unset or `0` = off; a block count needs `LIGHTBULB_PREFIX_SHARING` on.
 fn parse_retention_blocks(raw: Option<&str>, sharing: bool) -> Result<usize, String> {
     let Some(raw) = raw else { return Ok(0) };
@@ -293,6 +295,8 @@ fn parse_retention_blocks(raw: Option<&str>, sharing: bool) -> Result<usize, Str
     Ok(n)
 }
 
+/// `1`/`true`/`yes`/`on` (any case, surrounding whitespace ignored) enable a
+/// flag; anything else -- including an empty or misspelt value -- leaves it off.
 fn parse_flag(value: &str) -> bool {
     matches!(
         value.trim().to_ascii_lowercase().as_str(),
@@ -302,7 +306,16 @@ fn parse_flag(value: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{parse_flag, parse_retention_blocks};
+    use super::{parse_flag, parse_prefix_sharing, parse_retention_blocks};
+
+    #[test]
+    fn prefix_sharing_is_on_unless_switched_off() {
+        assert!(parse_prefix_sharing(None));
+        assert!(parse_prefix_sharing(Some("1")));
+        for off in ["0", "false", "OFF", "", "ture"] {
+            assert!(!parse_prefix_sharing(Some(off)), "{off:?} must switch off");
+        }
+    }
 
     #[test]
     fn retention_blocks_parse_and_refuse_by_name() {
