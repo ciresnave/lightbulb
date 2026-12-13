@@ -816,6 +816,42 @@ fn laguna_kvs() -> Vec<(&'static str, Kv)> {
     kvs
 }
 
+/// One all-zero tensor of the synthetic Laguna file.
+fn zero_tensor(name: String, dims: Vec<u64>) -> (String, Vec<u64>, Vec<f32>) {
+    let len = dims.iter().product::<u64>() as usize;
+    (name, dims, vec![0.0; len])
+}
+
+/// The synthetic Laguna file's feed-forward tensors, all zero: layer 0 dense, layer 1 a mixture of experts.
+fn laguna_ffn_tensors(hd: u64, fd: u64, ed: u64) -> Vec<(String, Vec<u64>, Vec<f32>)> {
+    let mut t = Vec::new();
+    for n in ["ffn_gate", "ffn_up"] {
+        t.push(zero_tensor(format!("blk.0.{n}.weight"), vec![hd, fd]));
+        t.push(zero_tensor(format!("blk.1.{n}_shexp.weight"), vec![hd, fd]));
+        t.push(zero_tensor(
+            format!("blk.1.{n}_exps.weight"),
+            vec![hd, fd, ed],
+        ));
+    }
+    t.push(zero_tensor(
+        "blk.0.ffn_down.weight".to_string(),
+        vec![fd, hd],
+    ));
+    t.push(zero_tensor(
+        "blk.1.ffn_down_shexp.weight".to_string(),
+        vec![fd, hd],
+    ));
+    t.push(zero_tensor(
+        "blk.1.ffn_down_exps.weight".to_string(),
+        vec![fd, hd, ed],
+    ));
+    t.push(zero_tensor(
+        "blk.1.ffn_gate_inp.weight".to_string(),
+        vec![hd, ed],
+    ));
+    t
+}
+
 /// A Laguna file with the lookup-table weights of [`chain_output_gguf_bytes`]: every projection (attention, gates,
 /// experts) is zero, so it emits `chain` in order and then the EOS, through both layers and the paged decoder.
 pub fn laguna_chain_gguf_bytes(chain: &[u32], matrices: Storage) -> Vec<u8> {
@@ -833,10 +869,6 @@ pub fn laguna_chain_gguf_bytes(chain: &[u32], matrices: Storage) -> Vec<u8> {
         embedding[t * h + t] = 1.0;
         output[next[t] as usize * h + t] = 1.0;
     }
-    let zeros = |name: String, dims: Vec<u64>| {
-        let len = dims.iter().product::<u64>() as usize;
-        (name, dims, vec![0.0; len])
-    };
     let norm = |name: String, len: usize| (name, vec![len as u64], vec![1.0; len]);
     let mut t = vec![("token_embd.weight".to_string(), vec![hd, vd], embedding)];
     // Head counts whose `heads * 32` rows are whole K-quant super-blocks (256).
@@ -846,26 +878,15 @@ pub fn laguna_chain_gguf_bytes(chain: &[u32], matrices: Storage) -> Vec<u8> {
         t.push(norm(format!("blk.{i}.ffn_norm.weight"), h));
         t.push(norm(format!("blk.{i}.attn_q_norm.weight"), 32));
         t.push(norm(format!("blk.{i}.attn_k_norm.weight"), 32));
-        t.push(zeros(format!("blk.{i}.attn_q.weight"), vec![hd, q]));
-        t.push(zeros(format!("blk.{i}.attn_k.weight"), vec![hd, 64]));
-        t.push(zeros(format!("blk.{i}.attn_v.weight"), vec![hd, 64]));
-        t.push(zeros(format!("blk.{i}.attn_output.weight"), vec![q, hd]));
+        t.push(zero_tensor(format!("blk.{i}.attn_q.weight"), vec![hd, q]));
+        t.push(zero_tensor(format!("blk.{i}.attn_k.weight"), vec![hd, 64]));
+        t.push(zero_tensor(format!("blk.{i}.attn_v.weight"), vec![hd, 64]));
+        t.push(zero_tensor(
+            format!("blk.{i}.attn_output.weight"),
+            vec![q, hd],
+        ));
     }
-    for n in ["ffn_gate", "ffn_up"] {
-        t.push(zeros(format!("blk.0.{n}.weight"), vec![hd, fd]));
-        t.push(zeros(format!("blk.1.{n}_shexp.weight"), vec![hd, fd]));
-        t.push(zeros(format!("blk.1.{n}_exps.weight"), vec![hd, fd, ed]));
-    }
-    t.push(zeros("blk.0.ffn_down.weight".to_string(), vec![fd, hd]));
-    t.push(zeros(
-        "blk.1.ffn_down_shexp.weight".to_string(),
-        vec![fd, hd],
-    ));
-    t.push(zeros(
-        "blk.1.ffn_down_exps.weight".to_string(),
-        vec![fd, hd, ed],
-    ));
-    t.push(zeros("blk.1.ffn_gate_inp.weight".to_string(), vec![hd, ed]));
+    t.extend(laguna_ffn_tensors(hd, fd, ed));
     t.push(norm("output_norm.weight".to_string(), h));
     t.push(("output.weight".to_string(), vec![hd, vd], output));
     assemble_with(&laguna_kvs(), t, matrices)
