@@ -1593,6 +1593,8 @@ slower per token than contiguous on this hardware), not re-discover.
    Fuel 0.93.0, SmolLM2-135M Q8_0, ~108-token prefix, live donor, 2 sharers x 3 reps: sharer TTFT median
    14.2 s OFF -> 3.8 s ON on cuda:0 (RTX 4070 Laptop) and 14.1 s -> 3.1 s on CPU; all completions
    bit-identical OFF vs ON; no-share control 0.993x (CUDA), 1.119x (CPU).
+   Qwen3-0.6B Q8_0, 1 rep, 2 sharers: completions identical; sharer TTFT 177 -> 40 s (cuda:0, one arm per
+   process), 31 -> 9.3 s (CPU).
    Original row (PM ruling 2026-10-24: measure before enabling by default): slice 3 shipped behind
    `LIGHTBULB_PREFIX_SHARING` (then default off). Benchmark requests with a long shared prompt prefix
    with the switch off vs on (TTFT and tokens/s, CPU and the one local GPU), accounting for
