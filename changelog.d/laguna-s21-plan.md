@@ -9,3 +9,5 @@ releases the pool's lock before it calls `create`, so a slow `create` no longer 
 
 `docs/DEPLOYMENT.md`: running a server others can reach (ROADMAP D2), written from the source. `QUICKSTART.md` no longer asks for
 `sqlx migrate`, and names the `fuel-cuda` feature and the pinned toolchain.
+
+`docs/ARCHITECTURE.md`: how a request travels through the server and which library modules it does not use (ROADMAP D2).

@@ -165,6 +165,7 @@ Current design and planning work lives in:
 - `docs/superpowers/plans/` — implementation plans
 - `docs/API.md` — the HTTP API
 - `docs/DEPLOYMENT.md` — running a server others can reach
+- `docs/ARCHITECTURE.md` — how a request travels through the server
 
 **Much of the rest of `docs/` is historical.** Roughly forty `M*_`-prefixed
 milestone and completion notes date from the candlelight era and describe an
