@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.43.1 — Vulkan serves a model
+
+With the `vulkan` feature and `LIGHTBULB_DEVICE=vulkan:<n>`, a model now loads and serves (Fuel 0.94.x; before, the
+device was refused at load). Seen on one setup: TinyLlama 1.1B Q4_0 on an RTX 4070 Laptop GPU gave the same text as
+the CPU on two prompts. Speed has not been measured, and no other card or model has been tried.
+
 ## 0.43.0 — **BREAKING**: Fuel 0.94.2; mlmf 0.12.5
 
 The Fuel crates move from 0.93.0 to 0.94.2 (`fuel::Device` is part of the public API) and the mlmf crates from
