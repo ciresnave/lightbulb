@@ -778,7 +778,10 @@ fn laguna_kvs() -> Vec<(&'static str, Kv)> {
     let h = SYN_HIDDEN as u32;
     kvs.extend([
         ("general.architecture", Kv::Str("laguna")),
-        ("laguna.vocab_size", Kv::U32(synthetic_gguf_tokens().len() as u32)),
+        (
+            "laguna.vocab_size",
+            Kv::U32(synthetic_gguf_tokens().len() as u32),
+        ),
         ("laguna.context_length", Kv::U32(64)),
         ("laguna.block_count", Kv::U32(2)),
         ("laguna.embedding_length", Kv::U32(h)),
@@ -801,7 +804,10 @@ fn laguna_kvs() -> Vec<(&'static str, Kv)> {
         ("laguna.expert_count", Kv::U32(SYN_EXPERTS as u32)),
         ("laguna.expert_used_count", Kv::U32(2)),
         ("laguna.expert_feed_forward_length", Kv::U32(SYN_FFN as u32)),
-        ("laguna.expert_shared_feed_forward_length", Kv::U32(SYN_FFN as u32)),
+        (
+            "laguna.expert_shared_feed_forward_length",
+            Kv::U32(SYN_FFN as u32),
+        ),
         ("laguna.expert_weights_norm", Kv::Bool(true)),
         ("laguna.expert_weights_scale", Kv::F32(2.5)),
         ("laguna.expert_gating_func", Kv::U32(2)),
@@ -851,8 +857,14 @@ pub fn laguna_chain_gguf_bytes(chain: &[u32], matrices: Storage) -> Vec<u8> {
         t.push(zeros(format!("blk.1.{n}_exps.weight"), vec![hd, fd, ed]));
     }
     t.push(zeros("blk.0.ffn_down.weight".to_string(), vec![fd, hd]));
-    t.push(zeros("blk.1.ffn_down_shexp.weight".to_string(), vec![fd, hd]));
-    t.push(zeros("blk.1.ffn_down_exps.weight".to_string(), vec![fd, hd, ed]));
+    t.push(zeros(
+        "blk.1.ffn_down_shexp.weight".to_string(),
+        vec![fd, hd],
+    ));
+    t.push(zeros(
+        "blk.1.ffn_down_exps.weight".to_string(),
+        vec![fd, hd, ed],
+    ));
     t.push(zeros("blk.1.ffn_gate_inp.weight".to_string(), vec![hd, ed]));
     t.push(norm("output_norm.weight".to_string(), h));
     t.push(("output.weight".to_string(), vec![hd, vd], output));

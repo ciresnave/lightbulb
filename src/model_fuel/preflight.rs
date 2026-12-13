@@ -771,6 +771,50 @@ mod tests {
         ("embedding_length", 4096),
     ];
 
+    /// Laguna keeps its K-quant matrices as stored, so counting them as f32 (the rule for the other loaders)
+    /// would put a Q4_K_M file at about seven times its size. The embedding, norms and router are widened.
+    #[test]
+    fn laguna_counts_kept_matrices_as_stored_and_widens_the_rest() {
+        // Q4_K (12): 144 bytes per 256 elements.
+        assert_eq!(laguna_tensor_bytes("blk.0.attn_q.weight", 512, 12), 288);
+        assert_eq!(
+            laguna_tensor_bytes("blk.1.ffn_up_exps.weight", 512, 12),
+            288
+        );
+        for name in [
+            "token_embd.weight",
+            "blk.0.attn_norm.weight",
+            "blk.1.ffn_gate_inp.weight",
+            "blk.1.exp_probs_b.bias",
+        ] {
+            assert_eq!(laguna_tensor_bytes(name, 512, 12), 2048, "{name}");
+        }
+        // Q8_1 (9) has no kept form.
+        assert_eq!(laguna_tensor_bytes("blk.0.attn_q.weight", 512, 9), 2048);
+    }
+
+    #[test]
+    fn the_kv_shape_of_a_laguna_gguf_comes_from_its_shared_kv_heads() {
+        let dir = tempfile::tempdir().unwrap();
+        let laguna = gguf_with_meta(
+            dir.path(),
+            "laguna",
+            &[
+                ("block_count", 40),
+                ("attention.head_count_kv", 8),
+                ("attention.key_length", 128),
+            ],
+        );
+        assert_eq!(
+            kv_shape(&laguna),
+            Some(KvShape {
+                layers: 40,
+                kv_heads: 8,
+                head_dim: 128
+            })
+        );
+    }
+
     #[test]
     fn the_kv_pool_is_the_engines_blocks_times_k_and_v_for_every_layer() {
         let shape = KvShape {
