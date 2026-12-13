@@ -11,3 +11,5 @@ releases the pool's lock before it calls `create`, so a slow `create` no longer 
 `sqlx migrate`, and names the `fuel-cuda` feature and the pinned toolchain.
 
 `docs/ARCHITECTURE.md`: how a request travels through the server and which library modules it does not use (ROADMAP D2).
+
+`docs/TUNING.md`: what each performance setting changes, written from the source; nothing was measured (ROADMAP D2).

@@ -40,9 +40,9 @@ Dropping every job sender ends the thread once its active work is done. That is 
 3. **Prompt** (`api::chat_template`): chat messages are rendered with the model's template, resolved once when the model
    was loaded.
 4. **Queue:** the handler builds an `InferenceJob` and sends it to that model's thread.
-5. **Scheduling** (`engine::scheduled_runner`): each pass of the loop takes control messages, admits as many waiting jobs
-   as the scheduler has room for, then advances every active session by one step. A job that does not fit waits and is
-   tried again; it is not failed.
+5. **Scheduling** (`engine::scheduled_runner`): each pass of the loop takes control messages, admits the waiting jobs,
+   then advances every active session by one step. Admission reserves no KV blocks: a session that finds the pool full
+   later ends with an error, alone ([TUNING.md](TUNING.md)).
 6. **Reply:** the handler turns the result or the stream into the OpenAI response shape.
 
 ## The serving thread
