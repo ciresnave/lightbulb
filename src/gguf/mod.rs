@@ -872,21 +872,23 @@ impl Content {
                 .map_err(|e| anyhow::anyhow!("registering the GGUF user-defined tokens: {e}"))?;
         }
 
-        // Laguna's tokenizer.json prefixes its BOS (the GGUF's `bos_token_id`,
-        // `add_bos_token = true`) to every input. No other byte-level `pre` gets a
-        // post-processor here.
-        if pre == "laguna" {
-            let add_bos = self
-                .metadata()
-                .get("tokenizer.ggml.add_bos_token")
-                .and_then(|v| v.to_bool().ok())
-                .unwrap_or(true);
-            let bos = self
-                .token_id("tokenizer.ggml.bos_token_id")
-                .filter(|_| add_bos)
-                .and_then(|id| tokens.get(id as usize).map(|t| (t.clone(), id)));
-            set_post_processor(&mut tokenizer, bos, None)?;
-        }
+        // BOS and EOS as the GGUF declares them. When `add_bos_token` is absent the
+        // default follows the reference tokenizer.json: Llama 3's (`llama-bpe`)
+        // prefixes `<|begin_of_text|>`, the other byte-level ones here do not.
+        // `laguna`'s does too.
+        let flag = |key: &str| self.metadata().get(key).and_then(|v| v.to_bool().ok());
+        let named = |key: &str| {
+            self.token_id(key)
+                .and_then(|id| tokens.get(id as usize).map(|t| (t.clone(), id)))
+        };
+        let add_bos =
+            flag("tokenizer.ggml.add_bos_token").unwrap_or(matches!(pre, "llama-bpe" | "laguna"));
+        let add_eos = flag("tokenizer.ggml.add_eos_token").unwrap_or(false);
+        set_post_processor(
+            &mut tokenizer,
+            named("tokenizer.ggml.bos_token_id").filter(|_| add_bos),
+            named("tokenizer.ggml.eos_token_id").filter(|_| add_eos),
+        )?;
 
         Ok(tokenizer)
     }
@@ -2382,6 +2384,44 @@ mod architecture_gate_tests {
         assert_eq!(ids(&qwen2, "a \nb", false), [0, 4, 1]);
         assert_eq!(qwen2.decode(&[6, 7], true).expect("decode"), "");
         assert_eq!(ids(&qwen2, "a", true), [0]);
+    }
+
+    #[test]
+    fn a_byte_level_gguf_prefixes_bos_as_declared_or_as_its_reference_does() {
+        use super::synthetic_gguf_writer::{Kv, gguf_bytes};
+        let ids = |pre: &'static str, add_bos: Option<bool>, add_eos: Option<bool>| {
+            let dir = tempfile::tempdir().expect("tempdir");
+            let p = dir.path().join("t.gguf");
+            let mut kvs = vec![
+                ("tokenizer.ggml.model", Kv::Str("gpt2")),
+                ("tokenizer.ggml.pre", Kv::Str(pre)),
+                (
+                    "tokenizer.ggml.tokens",
+                    Kv::StrArray(vec!["a", "<bos>", "<eos>", "aa"]),
+                ),
+                ("tokenizer.ggml.merges", Kv::StrArray(vec!["a a"])),
+                ("tokenizer.ggml.bos_token_id", Kv::U32(1)),
+                ("tokenizer.ggml.eos_token_id", Kv::U32(2)),
+            ];
+            if let Some(v) = add_bos {
+                kvs.push(("tokenizer.ggml.add_bos_token", Kv::Bool(v)));
+            }
+            if let Some(v) = add_eos {
+                kvs.push(("tokenizer.ggml.add_eos_token", Kv::Bool(v)));
+            }
+            std::fs::write(&p, gguf_bytes(&kvs, 0)).expect("write");
+            let t = crate::gguf::Content::read(&p)
+                .expect("read")
+                .extract_tokenizer()
+                .expect("tokenizer");
+            t.encode("a", true).expect("encode").get_ids().to_vec()
+        };
+
+        assert_eq!(ids("llama-bpe", None, None), [1, 0]);
+        assert_eq!(ids("llama-bpe", Some(false), None), [0]);
+        assert_eq!(ids("qwen2", None, None), [0]);
+        assert_eq!(ids("deepseek-llm", Some(true), None), [1, 0]);
+        assert_eq!(ids("qwen2", None, Some(true)), [0, 2]);
     }
 
     #[test]

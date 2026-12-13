@@ -100,13 +100,13 @@ pub fn gguf_is_hybrid(path: &std::path::Path) -> bool {
             .is_some_and(|a| a == GgufArchitecture::Qwen35)
 }
 
-/// [`effective_prefix_sharing`] for the model at `model_path`, warning when an
-/// operator's request is overridden.
+/// [`effective_prefix_sharing`] for the model at `model_path`, warning when
+/// sharing was on and this model turns it off.
 pub fn resolve_prefix_sharing(requested: bool, model_path: &std::path::Path) -> bool {
     let hybrid = requested && gguf_is_hybrid(model_path);
     if hybrid {
         tracing::warn!(
-            "prefix sharing requested but disabled: {} is a hybrid model (recurrent layers              hold state a spliced KV prefix cannot restore)",
+            "prefix sharing is on but disabled for this model: {} is a hybrid model (recurrent layers              hold state a spliced KV prefix cannot restore)",
             model_path.display()
         );
     }

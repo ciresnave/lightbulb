@@ -456,7 +456,8 @@ fn main() {
     // `LB_ON_FIRST=1` runs the sharing arm first so a capped run still yields
     // the arm under test; `arms` is put back in OFF, ON order below.
     let on_first = std::env::var("LB_ON_FIRST").as_deref() == Ok("1");
-    // `LB_ARMS=off|on` runs ONE arm (profiling a single cold prefill); the OFF/ON comparison is skipped.
+    // `LB_ARMS=off|on` runs ONE arm (profiling a single cold prefill, or a model too large to load twice); the
+    // OFF/ON comparison is skipped and the completions are printed instead.
     let only = std::env::var("LB_ARMS").ok();
     for sharing in if on_first {
         [true, false]
@@ -479,6 +480,14 @@ fn main() {
             lightbulb::model_fuel::device::chosen().unwrap_or_else(|| "none".into())
         );
         print_arm(&r, if sharing { cfg.retention_blocks } else { 0 });
+        // One arm per process (a model too large to load twice): print the
+        // completions so the two runs' outputs can be compared.
+        if only.is_some() {
+            for (l, _, o) in &r.rows {
+                println!("  TEXT {l}: {:?}", o.text);
+            }
+            println!("  TEXT donor: {:?}", r.donor_text);
+        }
         arms.push(r);
     }
     if on_first {

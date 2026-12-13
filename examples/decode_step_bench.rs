@@ -74,7 +74,7 @@ fn time_prefill_and_steps(loaded: &lightbulb::model_fuel::loader_gguf_qwen3::Loa
         &device,
     )
     .expect("kv cache");
-    let mut ctx = InferenceContext::new(device);
+    let mut ctx = InferenceContext::new(device.clone());
     let mut session = None;
 
     let t = Instant::now();
@@ -83,6 +83,26 @@ fn time_prefill_and_steps(loaded: &lightbulb::model_fuel::loader_gguf_qwen3::Loa
         .forward_with_kv_context_persistent(&ids, &mut cache, &mut ctx, &mut session)
         .expect("prefill");
     println!("prefill {} tokens: {:?}", ids.len(), t.elapsed());
+    {
+        // Same prompt again on an empty cache, same context: what is left after
+        // one-time costs (weight upload, planning) is the per-token cost.
+        let mut cache = KvCache::with_capacity(
+            c.num_hidden_layers,
+            c.num_key_value_heads,
+            c.head_dim,
+            ids.len() + 2,
+            fuel::DType::F32,
+            &device,
+        )
+        .expect("second kv cache");
+        let mut session = None;
+        let t = Instant::now();
+        loaded
+            .model
+            .forward_with_kv_context_persistent(&ids, &mut cache, &mut ctx, &mut session)
+            .expect("second prefill");
+        println!("second prefill {} tokens: {:?}", ids.len(), t.elapsed());
+    }
     for i in 0..steps {
         let next = lightbulb::model_fuel::generate::argmax(&logits);
         let t = Instant::now();

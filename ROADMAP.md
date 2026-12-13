@@ -110,20 +110,16 @@ cache mechanics and OverMind on orchestration policy, with Lightbulb owning the 
 3. **Latent/activation-transfer between live model instances — gated research track, treat as the riskiest
    of the three technique clusters, not a committed deliverable.** The external brief's "mutual state
    access" idea (two live instances reading each other's internal activations via learned cross-attention)
-   is genuinely novel, not just an engineering extension of KV-cache prefix sharing. IP due-diligence
-   (2026-10-01, web search, not a legal clearance): nearest prior art is two papers from November 2025
+   is genuinely novel, not just an engineering extension of KV-cache prefix sharing. Nearest prior work is two papers from November 2025
    ("Enabling Agents to Communicate Entirely in Latent Space" / Interlat, arXiv:2511.09149; "Latent
-   Collaboration in Multi-Agent Systems" / LatentMAS, arXiv:2511.20639) — both describe agents sharing
+   Collaboration in Multi-Agent Systems" / LatentMAS, arXiv:2511.20639): both describe agents sharing
    hidden-state representations instead of text, close to but not identical to this brief's exact
-   mechanism. No blocking patent found, but large labs are known aggressive filers on early-stage ideas
-   like this one, and patent publication lag (~18 months) means a recent filing wouldn't be visible to
-   this search yet. **Do not commit engineering budget beyond early prototyping without a professional
-   patent search first** — this is the one technique in the whole brief where "nothing found" is weak
-   evidence of safety, not strong evidence.
-   Added 2026-10-27 (CireSnave: "Add it to what Lightbulb will look into when that point comes."): the closest KV-cache-transfer-across-model-families prior art is Cache-to-Cache (Fu et al., Tsinghua, arXiv:2510.03215 v2 2026-03-02), which fuses a Sharer's KV cache into a Receiver's with a small trained per-pair fuser (both LLMs frozen), reporting +6.4-14.2% accuracy over the single model and ~2.5x lower latency than text on Qwen/Llama/Gemma pairs of 0.6B-14B, limited by per-pair training, white-box access to both models, and a weak Sharer hurting; read its claims-side/patent status together with Interlat and LatentMAS when the track opens.
+   mechanism. **Do not commit engineering budget beyond early prototyping without a professional
+   legal review first.**
+   Added 2026-10-27 (CireSnave: "Add it to what Lightbulb will look into when that point comes."): the closest KV-cache-transfer-across-model-families prior art is Cache-to-Cache (Fu et al., Tsinghua, arXiv:2510.03215 v2 2026-03-02), which fuses a Sharer's KV cache into a Receiver's with a small trained per-pair fuser (both LLMs frozen), reporting +6.4-14.2% accuracy over the single model and ~2.5x lower latency than text on Qwen/Llama/Gemma pairs of 0.6B-14B, limited by per-pair training, white-box access to both models, and a weak Sharer hurting.
 4. **Background-minds Phase 0, serving side (PM [TASK] 2026-11-11; source `C:\Projects\background-minds-design-2026-11-11.md` section 15).**
    Findings at lightbulb origin/main `2b1b3b0` and Fuel `v0.46.2`; **code read only: nothing was run for the fork or adapter parts.**
-   - **P0-1 prefix reuse (design requirements 1 and 3): wired, off by default; the gaps are these.**
+   - **P0-1 prefix reuse (design requirements 1 and 3): wired, on by default since 2026-12-13; the gaps are these.**
      `ServingDriver::try_admit` (`src/model_fuel/scheduled_llama_engine.rs:376`) always runs `prefix_index.lookup` (:402); with the switch on
      (`LIGHTBULB_PREFIX_SHARING`, `src/api/mod.rs:127`, default false at :240; forced off on hybrid models, `memory_shape.rs:87`) it calls
      `try_admit_sharing_or_fallback` (:280): shares `min(hit.blocks, (len-1)/block_size)` whole blocks (:296), `register_prefix` (:328, Fuel
@@ -189,11 +185,6 @@ cache mechanics and OverMind on orchestration policy, with Lightbulb owning the 
      (plus a content hash of its weights) in the prefix-index hash seed** (`policies.rs:530`), so a base prefix is never shared with an
      adapter fork; batching rule = **one adapter per batch** until Fuel takes a per-session adapter in `forward_paged_step_batched`.
      Cheapest first step, no Fuel change: one `ServingDriver` per (model, adapter). Ask fuel (separately) for the per-session adapter.
-   - **Patent screen:** `docs/PATENT-SWEEP.md` "Update 2026-11-11", ideas 15-17. No patent found on fork/branch-and-merge of a KV prefix.
-     **Two `needs-review` hits on adapters**, both pending applications (Baidu: independents 1, 11, 13 read; Qiming: claim 1 only): Baidu CN121189489A
-     (groups requests by adapter, runs base and adapter separately, merges per request: relevant to any mixed-adapter batch) and
-     Qiming CN119473318A (add LoRA weights, load and infer, delete weights: relevant to runtime load/unload). Not legal advice; the
-     search surface 503'd on four queries; a clearance it is not.
 
 ---
 
@@ -1546,7 +1537,7 @@ slower per token than contiguous on this hardware), not re-discover.
    "Multi-GPU" section below for why that limit is structural, not an oversight here) — the
    ~10x CPU-measured paged penalty from the original sizing presumably still applies; no new
    number is claimed.
-3. **WIRED, OFF BY DEFAULT (PR #224, 2026-10-24).** Enable with `LIGHTBULB_PREFIX_SHARING=1` (see README). Original plan: wire `BlockPrefixIndex` as the admission-time decision layer: on each new
+3. **WIRED (PR #224, 2026-10-24); on by default since 2026-12-13 (row 6).** Original plan: wire `BlockPrefixIndex` as the admission-time decision layer: on each new
    session, `BlockPrefixIndex::lookup` against recorded donors; on a hit, call
    `PagedSessionScheduler::add_session_sharing_prefix` instead of plain `add_session`;
    `BlockPrefixIndex::record` the donor once prefill completes. Test: two requests sharing an
@@ -1598,8 +1589,14 @@ slower per token than contiguous on this hardware), not re-discover.
    along with the other two arms; no separate Qwen3-specific work was needed once Fuel 0.22.4's
    `PagedDecodeModel` impl for `QuantizedQwen3Model` was confirmed (see slice 1).
 
-6. **OPEN (PM ruling 2026-10-24): measure before enabling by default.** Slice 3 ships behind
-   `LIGHTBULB_PREFIX_SHARING` (default off). Benchmark requests with a long shared prompt prefix
+6. **DONE 2026-12-13: on by default** (pm-kernels go; `LIGHTBULB_PREFIX_SHARING=0` switches it off).
+   Fuel 0.93.0, SmolLM2-135M Q8_0, ~108-token prefix, live donor, 2 sharers x 3 reps: sharer TTFT median
+   14.2 s OFF -> 3.8 s ON on cuda:0 (RTX 4070 Laptop) and 14.1 s -> 3.1 s on CPU; all completions
+   bit-identical OFF vs ON; no-share control 0.993x (CUDA), 1.119x (CPU).
+   Qwen3-0.6B Q8_0, 1 rep, 2 sharers: completions identical; sharer TTFT 177 -> 40 s (cuda:0, one arm per
+   process), 31 -> 9.3 s (CPU).
+   Original row (PM ruling 2026-10-24: measure before enabling by default): slice 3 shipped behind
+   `LIGHTBULB_PREFIX_SHARING` (then default off). Benchmark requests with a long shared prompt prefix
    with the switch off vs on (TTFT and tokens/s, CPU and the one local GPU), accounting for
    Fuel's PagedAttn having no fused CUDA kernel (~10x per token measured). Only a measured win
    moves the default; record the numbers with their commit and Fuel version.
@@ -4600,8 +4597,6 @@ Current LLMs learn grounding secondhand — statistical patterns over descriptio
 
 **Hardware fit**: Stages 1-3 fit on existing hardware (RTX 4070 12GB VRAM). Stages 4-6 need cloud compute for training, not inference.
 
-**IP note**: Mid-reasoning injection mechanism (CR.1) is separately patentable — specific, novel, implementable, applicable across many systems.
-
 ---
 
 ## SECTION III: COGNITIVE ARCHITECTURE (M7-M8)
@@ -5657,7 +5652,7 @@ it is not).
 | B20 | **`force_https` redirect: forwarded-protocol trust and target.** The header counts only from loopback or a listed proxy; the target is the requested host on the HTTPS port. | `src/tls.rs` tests | **done** |
 | B14 | Dead debug surface: ten `debug-*` features (`debug-all` plus nine categories) and eight macros in `src/debug.rs` have zero call sites. Re-wire or delete. | `Cargo.toml:31-41` | **done 0.21.0** (PM 2026-10-30: delete; Breaking) |
 | B21 | rustls 0.23.49 deprecates `ClientConfig::builder`, `ServerConfig::builder` and `ring::default_provider`: move to `builder_with_provider`, then lower the clippy `deprecated` ceiling from 10 back to 4. | `src/acme_*.rs`, `src/api/server.rs`, `src/bin/lightbulb-cli.rs`, `examples/acme_pebble_issue.rs` | **done**: every builder takes `builder_with_provider` with the ring provider from `acme_issue::crypto_provider`, the one place `ring::default_provider` is named (one `#[allow(deprecated)]`: ring has no post-quantum key exchange, and `aws-lc-rs` stays out of the build on purpose). The `deprecated` ceiling is 0. |
-| B22 | **No BOS on the byte-level GGUF path.** `extract_byte_level_bpe_tokenizer` sets a post-processor only for `laguna`. Llama 3's `tokenizer.json` (`llama-bpe`) prefixes `<\|begin_of_text\|>`, so a prompt encoded with special tokens on (`/v1/completions`) is expected to lack it. Read from the code and the reference file; not reproduced by a request. Decide per `pre` from each reference. | `src/gguf/mod.rs`, `tests/gguf_bpe_tokenizer_fidelity.rs` (also compare with special tokens on) | open |
+| B22 | **No BOS on the byte-level GGUF path.** `extract_byte_level_bpe_tokenizer` sets a post-processor only for `laguna`. Llama 3's `tokenizer.json` (`llama-bpe`) prefixes `<\|begin_of_text\|>`, so a prompt encoded with special tokens on (`/v1/completions`) is expected to lack it. Read from the code and the reference file; not reproduced by a request. Decide per `pre` from each reference. | `src/gguf/mod.rs`, `tests/gguf_bpe_tokenizer_fidelity.rs` (also compare with special tokens on) | **done**: the path follows `add_bos_token`/`add_eos_token`; absent means BOS for `llama-bpe` only. Reproduced first: all 134 cases disagreed with special tokens on. |
 
 ### C. Tests and verification
 

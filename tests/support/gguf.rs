@@ -8,6 +8,8 @@
 /// One metadata value to write into a synthetic header.
 pub enum Kv {
     Str(&'static str),
+    /// GGUF value-type 7.
+    Bool(bool),
     U32(u32),
     /// GGUF value-type 6 (`F32`).
     F32(f32),
@@ -38,6 +40,10 @@ fn put_scalar(b: &mut Vec<u8>, v: &Kv) -> bool {
         Kv::Str(s) => {
             b.extend_from_slice(&8u32.to_le_bytes());
             put_str(b, s);
+        }
+        Kv::Bool(v) => {
+            b.extend_from_slice(&7u32.to_le_bytes());
+            b.push(u8::from(*v));
         }
         Kv::U32(n) => {
             b.extend_from_slice(&4u32.to_le_bytes());
