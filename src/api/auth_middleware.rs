@@ -557,12 +557,18 @@ pub(crate) fn effective_client_ip(
         return peer_ip;
     }
 
+    // Read from the right: each proxy appends the address it received the request
+    // from, so only the entries added by trusted proxies can be relied on. The
+    // client is the first one from the right that is not itself a trusted proxy.
+    // A header line that is not text reads as one unusable entry.
     headers
-        .get("x-forwarded-for")
-        .and_then(|v| v.to_str().ok())
-        .and_then(|v| v.split(',').next())
-        .map(str::trim)
-        .and_then(|s| s.parse::<std::net::IpAddr>().ok())
+        .get_all("x-forwarded-for")
+        .iter()
+        .rev()
+        .flat_map(|line| line.to_str().unwrap_or("").rsplit(','))
+        .map(|entry| entry.trim().parse::<std::net::IpAddr>().ok())
+        .find(|ip| !ip.is_some_and(|ip| trusted_proxies.contains(&ip)))
+        .flatten()
         .unwrap_or(peer_ip)
 }
 
@@ -620,12 +626,33 @@ mod tests {
     }
 
     #[test]
-    fn effective_client_ip_uses_xff_first_entry_when_peer_is_a_trusted_proxy() {
+    fn effective_client_ip_skips_the_proxy_own_address() {
         let proxy: IpAddr = "10.0.0.1".parse().unwrap();
         let real_client: IpAddr = "9.9.9.9".parse().unwrap();
         let headers = headers_with_xff("9.9.9.9, 10.0.0.1");
 
         assert_eq!(effective_client_ip(proxy, &headers, &[proxy]), real_client);
+    }
+
+    #[test]
+    fn effective_client_ip_takes_the_entry_the_trusted_proxy_added() {
+        let proxy: IpAddr = "10.0.0.1".parse().unwrap();
+        let inner: IpAddr = "10.0.0.2".parse().unwrap();
+        let seen: IpAddr = "9.9.9.9".parse().unwrap();
+        let ip = |headers: &HeaderMap| effective_client_ip(proxy, headers, &[proxy, inner]);
+
+        // Entries to the left of the one the proxy added are whatever the sender wrote.
+        assert_eq!(ip(&headers_with_xff("1.1.1.1, 9.9.9.9")), seen);
+        assert_eq!(ip(&headers_with_xff("junk, 9.9.9.9")), seen);
+        // Every listed proxy in the chain is skipped.
+        assert_eq!(ip(&headers_with_xff("1.1.1.1, 9.9.9.9, 10.0.0.2")), seen);
+        // A proxy may add a second header line instead of extending the first.
+        let mut two_lines = headers_with_xff("1.1.1.1");
+        two_lines.append("x-forwarded-for", "9.9.9.9".parse().unwrap());
+        assert_eq!(ip(&two_lines), seen);
+        // Nothing usable: the peer.
+        assert_eq!(ip(&headers_with_xff("9.9.9.9, junk")), proxy);
+        assert_eq!(ip(&headers_with_xff("10.0.0.2, 10.0.0.1")), proxy);
     }
 
     #[test]
