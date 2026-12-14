@@ -13,3 +13,5 @@ operator or a library user (ROADMAP D2), written from this file; no upgrade was 
 
 Two comments corrected: `check_admission` does count live sessions, and the memory preflight says why it counts
 Laguna's mapped expert weights in full.
+
+Tests: batched and alone output are now compared on a real GGUF (`LIGHTBULB_GGUF`), also as a self-hosted workflow step.

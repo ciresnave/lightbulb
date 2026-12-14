@@ -1062,6 +1062,131 @@ mod tests {
     }
 }
 
+/// ROADMAP C2 on a real checkpoint: a session's greedy tokens are the same alone
+/// and batched with others of other lengths, one of them joining late.
+///
+/// Reads a llama or qwen3 GGUF from `LIGHTBULB_GGUF`; without it the test skips,
+/// or fails when `LIGHTBULB_REQUIRE_MODEL` is on. Run it in release:
+///
+/// ```text
+/// LIGHTBULB_GGUF=<.gguf> cargo test --release --lib real_checkpoint_batching -- --nocapture
+/// ```
+#[cfg(test)]
+mod real_checkpoint_batching {
+    use super::*;
+    use crate::engine::scheduled_runner::SchedulerDriver;
+
+    const MAX_NEW: usize = 16;
+
+    /// Greedy tokens per session from one driver. Session `i` is admitted after
+    /// `join` steps have run.
+    fn run<M: PagedDecodeModel>(
+        model: &M,
+        device: &Device,
+        sessions: &[(&[u32], usize)],
+    ) -> Vec<Vec<u32>> {
+        let mut d = FuelPagedSchedulerDriver::new(
+            model,
+            KvBudget {
+                block_size: 16,
+                num_blocks: 64,
+            },
+            fuel::DType::F32,
+            device,
+            SERVING_SCHEDULE_POLICY,
+            8,
+            None,
+        )
+        .expect("the driver must build");
+        let mut ids: Vec<Option<SessionId>> = vec![None; sessions.len()];
+        let mut by_id: HashMap<SessionId, Vec<u32>> = HashMap::new();
+        let mut steps = 0;
+        while ids.iter().any(Option::is_none) || d.has_active_sessions() {
+            for (slot, &(prompt, join)) in ids.iter_mut().zip(sessions) {
+                if slot.is_none() && join <= steps {
+                    let admitted = d.try_admit(prompt, MAX_NEW, 0.0, None, Default::default());
+                    *slot = Some(admitted.unwrap_or_else(|_| panic!("admission must fit")));
+                }
+            }
+            for (id, tok) in d.step().expect("step must not error") {
+                by_id.entry(id).or_default().push(tok);
+            }
+            steps += 1;
+        }
+        ids.into_iter()
+            .map(|id| {
+                by_id
+                    .remove(&id.expect("every session was admitted"))
+                    .unwrap_or_default()
+            })
+            .collect()
+    }
+
+    fn check<M: PagedDecodeModel>(model: &M, encode: impl Fn(&str) -> Vec<u32>) {
+        let device = crate::model_fuel::device::try_select().expect("a device");
+        let prompts = [
+            encode("The capital of France is"),
+            encode("def fibonacci(n):"),
+            encode(&"The quick brown fox jumps over the lazy dog. ".repeat(4)),
+        ];
+        let joins = [0usize, 0, 3];
+        let sessions: Vec<(&[u32], usize)> = prompts
+            .iter()
+            .zip(joins)
+            .map(|(p, join)| (p.as_slice(), join))
+            .collect();
+
+        let together = run(model, &device, &sessions);
+        for (i, &(prompt, _)) in sessions.iter().enumerate() {
+            let alone = run(model, &device, &[(prompt, 0)]).remove(0);
+            println!(
+                "session {i} ({} prompt tokens): alone {alone:?}",
+                prompt.len()
+            );
+            assert_eq!(alone.len(), MAX_NEW, "session {i} must generate its budget");
+            assert_eq!(together[i], alone, "session {i} batched differs from alone");
+        }
+        assert_ne!(
+            together[0], together[1],
+            "two different prompts produced one answer: the equalities above would be vacuous"
+        );
+    }
+
+    #[test]
+    fn real_checkpoint_sessions_emit_what_they_emit_alone() {
+        let Some(path) = std::env::var_os("LIGHTBULB_GGUF")
+            .map(std::path::PathBuf::from)
+            .filter(|p| p.is_file())
+        else {
+            crate::test_notice::skip_unless_required(
+                "LIGHTBULB_REQUIRE_MODEL",
+                "no GGUF checkpoint: set LIGHTBULB_GGUF to a llama or qwen3 .gguf file",
+            );
+            return;
+        };
+        match crate::model_fuel::loader_gguf_qwen3::load_quantized_qwen3_gguf(&path) {
+            Ok(m) => check(&m.model, |text| {
+                m.tokenizer
+                    .encode(text, true)
+                    .expect("encode")
+                    .get_ids()
+                    .to_vec()
+            }),
+            Err(qwen3) => {
+                let m = crate::model_fuel::loader_gguf::load_quantized_llama_gguf(&path)
+                    .unwrap_or_else(|llama| panic!("not qwen3 ({qwen3}) or llama ({llama})"));
+                check(&m.model, |text| {
+                    m.tokenizer
+                        .encode(text, true)
+                        .expect("encode")
+                        .get_ids()
+                        .to_vec()
+                });
+            }
+        }
+    }
+}
+
 /// BENCH (an `#[ignore]`d test, because it needs a crate-private type and a
 /// checkpoint): the per-step cost of the scheduler driver the server runs,
 /// `FuelPagedSchedulerDriver::step()`, with none of the runner/queue/HTTP layers.

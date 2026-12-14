@@ -54,6 +54,12 @@ jobs:
           echo "$out" | grep -q "test result: ok. 18 passed; 0 failed" || { echo "::error::expected 18 passed in spm_derivation_tests"; exit 1; }
           if echo "$out" | grep -q "SKIP"; then echo "::error::a corpus test skipped on the runner"; exit 1; fi
 
+      - name: batched and alone output agree on the GGUF
+        shell: bash
+        run: |
+          out="$(cargo test --release --lib -- real_checkpoint_batching --nocapture 2>&1)"; echo "$out" | tail -8
+          echo "$out" | grep -q "test result: ok. 1 passed; 0 failed" || { echo "::error::expected 1 passed in real_checkpoint_batching"; exit 1; }
+
       # The `#[ignore]`d real-model tests (GGUF, TinyLlama): run explicitly, one thread (each loads its own copy).
       - name: ignored real-model tests
         shell: bash
