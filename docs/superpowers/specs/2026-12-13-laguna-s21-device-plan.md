@@ -1,7 +1,7 @@
 # Laguna S 2.1: device plan (ROADMAP I1)
 
 Read 2026-12-13: the header of `poolside/Laguna-S-2.1-GGUF`, `laguna-s-2.1-Q4_K_M.gguf` (96,031,829,760 bytes), and
-Fuel 0.94.2's `lazy_laguna.rs` and `lazy_laguna_gguf.rs` (the table below is from that reading). **S 2.1 has not been downloaded or run.**
+Fuel 0.94.2's `lazy_laguna.rs` and `lazy_laguna_gguf.rs` (the table below is from that reading). S 2.1 had not been downloaded or run then; it ran on the CPU on 2026-12-14 (below).
 
 ## What the file holds
 
@@ -21,8 +21,7 @@ Weights only: no KV cache, no scratch. The same count gives 19.5 GiB for XS 2.1,
 
 ## What still stands in the way
 
-Read 2026-12-14 from Fuel's changelog for 0.95.0 and 0.95.2, the versions lightbulb takes; none of it has been run on
-S 2.1.
+Read 2026-12-14 from Fuel's changelog for 0.95.0 and 0.95.2, the versions lightbulb takes.
 
 Fuel now borrows the Q4_K, Q6_K and BF16 expert stacks from the file mapping (0.95.0), indexes BF16 stacks on the CPU
 and Vulkan, so layers 40-47 run the selected experts only, and has a CUDA `indexed_qmatmul` binding for all three
@@ -30,7 +29,9 @@ formats, with BF16 computed on the host (0.95.2). That leaves:
 
 1. **Memory on a GPU.** 90.3 GiB of weights does not fit one card, or this box's 63 GiB of RAM.
 2. **No placement.** A model is served on one device.
-3. **The CPU.** With the experts borrowed, a run that pages weights from disk may work. Not tried.
+3. **Speed on the CPU.** It runs, paging weights from disk (2026-12-14, Fuel 0.95.2, 63 GiB of RAM, the server's working
+   set capped at 20 GB): one token in 35 s, then 16 tokens in 80 s, about 5 s a token. The text was a plausible
+   continuation of the Python prompt; it was not compared with a reference implementation.
 
 ## What Fuel would need
 
