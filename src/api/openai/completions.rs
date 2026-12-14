@@ -713,6 +713,26 @@ mod tests {
         assert!(reject_unsupported(&ask_completion(serde_json::json!({"logprobs": 20}))).is_none());
     }
 
+    /// A `logit_bias` that would change output is a 400, not ignored; an empty or null one is allowed.
+    #[test]
+    fn logit_bias_is_refused_unless_empty() {
+        for (bias, refused) in [
+            (serde_json::json!({"50256": -100}), true),
+            (serde_json::json!("50256"), true),
+            (serde_json::json!({}), false),
+            (serde_json::Value::Null, false),
+        ] {
+            let request = ask_completion(serde_json::json!({"logit_bias": bias.clone()}));
+            match reject_unsupported(&request) {
+                Some(rejected) => {
+                    assert!(refused, "logit_bias={bias} was refused");
+                    assert_eq!(rejected.status(), StatusCode::BAD_REQUEST);
+                }
+                None => assert!(!refused, "logit_bias={bias} was accepted"),
+            }
+        }
+    }
+
     /// Out-of-range `top_p` / penalties are a 400; in-range ones are not (the control).
     #[tokio::test]
     async fn completions_rejects_out_of_range_sampling_extras() {

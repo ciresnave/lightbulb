@@ -1329,11 +1329,27 @@ pub struct ExtraSampling {
     /// Multiplicative penalty on tokens already seen, `> 0`; `1.0` disables.
     #[serde(default)]
     pub repetition_penalty: Option<f32>,
+    /// Whether the request carried a `logit_bias` with any entry. It cannot be applied, so it is refused
+    /// with a 400; `null` and `{}` are allowed.
+    #[serde(default, rename = "logit_bias", deserialize_with = "asks_for_bias")]
+    pub has_logit_bias: bool,
+}
+
+/// `false` for `null` and `{}`, the two `logit_bias` values that change nothing.
+fn asks_for_bias<'de, D: serde::Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
+    Ok(match <serde_json::Value as serde::Deserialize>::deserialize(d)? {
+        serde_json::Value::Null => false,
+        serde_json::Value::Object(entries) => !entries.is_empty(),
+        _ => true,
+    })
 }
 
 impl ExtraSampling {
     /// 400 text for a value Fuel would refuse. NaN fails every comparison, so it is refused too.
     pub(crate) fn validate(&self) -> Result<(), String> {
+        if self.has_logit_bias {
+            return Err("`logit_bias` is not supported".to_string());
+        }
         if let Some(k) = self.top_k.filter(|k| *k < 0) {
             return Err(format!("top_k={k} is out of range: it must be >= 0"));
         }

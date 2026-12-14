@@ -7,8 +7,9 @@ from it.
 
 ## If you run the server
 
-| Upgrading past | What changes | What to do |
+| Changed in | What changes | What to do |
 | --- | --- | --- |
+| after 0.45.0 | A `logit_bias` with any entry is a 400. It was ignored before. | Stop sending it. |
 | 0.44.0 | With `LIGHTBULB_TRUSTED_PROXIES` set, the per-address limiters use the right-most `X-Forwarded-For` entry that is not a listed proxy. | Behind a chain of proxies, list every one of them. |
 | 0.42.0 | Prefix sharing is on by default. | To keep it off, set `LIGHTBULB_PREFIX_SHARING=0`. |
 | 0.42.0 | Some byte-level BPE GGUF tokenizers (`llama-bpe`, `command-r`, `deepseek`) now produce different prompt ids, following the file's BOS and EOS flags. | Re-record any saved token ids or exact outputs. |
@@ -25,8 +26,9 @@ The settings named here are described in [`CONFIGURATION.md`](CONFIGURATION.md).
 Fuel types are part of the public API, so a release that moves Fuel is breaking even when no lightbulb source changed
 (0.31.0, 0.33.0, 0.34.0, 0.38.0, 0.41.0, 0.42.0, 0.43.0, 0.45.0). Depend on the same Fuel minor version that lightbulb does.
 
-| Upgrading past | What changes | What to do |
+| Changed in | What changes | What to do |
 | --- | --- | --- |
+| after 0.45.0 | `ExtraSampling` has a new field, `has_logit_bias`. | Add it where you build the struct field by field. |
 | 0.45.0 | `ConnectionPool::get` no longer returns "Connection pool exhausted". | Do not rely on that error to limit connections; `max_size` limits idle ones only. |
 | 0.39.0 | Direct dependencies moved to new major releases (among them tokenizers 0.23 and sysinfo 0.40). `SharedSystemMetrics` is `Arc<Mutex<Option<sysinfo::System>>>`. | Update code that names those types. |
 | 0.37.0 | `CompletionRequest` has a new field, `best_of`. | Add it where you build the struct field by field. |
