@@ -1,7 +1,7 @@
 # Laguna S 2.1: device plan (ROADMAP I1)
 
 Read 2026-12-13: the header of `poolside/Laguna-S-2.1-GGUF`, `laguna-s-2.1-Q4_K_M.gguf` (96,031,829,760 bytes), and
-Fuel 0.94.2's `lazy_laguna.rs` and `lazy_laguna_gguf.rs`. **S 2.1 has not been downloaded or run.**
+Fuel 0.94.2's `lazy_laguna.rs` and `lazy_laguna_gguf.rs` (the table below is from that reading). **S 2.1 has not been downloaded or run.**
 
 ## What the file holds
 
@@ -19,27 +19,27 @@ Fuel 0.94.2's `lazy_laguna.rs` and `lazy_laguna_gguf.rs`. **S 2.1 has not been d
 Weights only: no KV cache, no scratch. The same count gives 19.5 GiB for XS 2.1, whose measured peak working set was
 22.2 GB (20.7 GiB). XS 2.1's experts are all Q4_K or Q6_K.
 
-## Why it does not run well today
+## What still stands in the way
 
-1. **The BF16 layers run every expert.** Fuel keeps an expert stack whole, and runs only the selected experts, when
-   all three of a layer's stacks are Q4_K or Q6_K. Otherwise it splits them and evaluates all 256, giving the
-   unselected ones weight zero. By the shapes (each expert is 3 x 3072 x 1024 weights), the eight BF16 layers cost
-   about 19.3 billion multiply-adds per token; the other 39 expert layers together cost about 3.7 billion.
-2. **Memory.** Fuel reads each tensor into memory it owns. 90.3 GiB does not fit this box's 63 GiB of RAM.
-3. **Cards.** The CUDA backend has no `indexed_qmatmul`; the CPU and Vulkan backends do (Vulkan: Q4_K and Q6_K).
-4. **No placement.** A model is served on one device.
+Read 2026-12-14 from Fuel's changelog for 0.95.0 and 0.95.2, the versions lightbulb takes; none of it has been run on
+S 2.1.
 
-## What Fuel would need, in the order that unblocks most
+Fuel now borrows the Q4_K, Q6_K and BF16 expert stacks from the file mapping (0.95.0), indexes BF16 stacks on the CPU
+and Vulkan, so layers 40-47 run the selected experts only, and has a CUDA `indexed_qmatmul` binding for all three
+formats, with BF16 computed on the host (0.95.2). That leaves:
 
-1. Stacked BF16 experts with an indexed BF16 kernel, so layers 40-47 run 10 experts, not 256. Converting them to f32
-   instead would double their 36 GiB.
-2. A way to hold expert weights without a second full copy (borrow the mapping, or place them on devices directly).
-3. Placement across devices: whole layers per card is enough, since the expert layers are alike in size (1.3 GiB for
-   layers 1-39, 4.6 GiB for 40-47).
-4. `indexed_qmatmul` on CUDA, for the P40s.
+1. **Memory on a GPU.** 90.3 GiB of weights does not fit one card, or this box's 63 GiB of RAM.
+2. **No placement.** A model is served on one device.
+3. **The CPU.** With the experts borrowed, a run that pages weights from disk may work. Not tried.
+
+## What Fuel would need
+
+Placement across devices: whole layers per card is enough, since the expert layers are alike in size (1.3 GiB for
+layers 1-39, 4.6 GiB for 40-47).
 
 ## What lightbulb does, and when
 
-Nothing is worth building before item 3. Then: a per-layer assignment computed from the header's tensor sizes, the
-preflight and KV budget per device (L2 and L4 of `2026-10-30-l2-l4-l5-hybrid-device-design.md`), and a selector that
-names more than one device. Until then the preflight refuses S 2.1 on a GPU it cannot fit, and on the CPU only warns.
+Nothing on the GPU side is worth building before placement. Then: a per-layer assignment computed from the header's
+tensor sizes, the preflight and KV budget per device (L2 and L4 of `2026-10-30-l2-l4-l5-hybrid-device-design.md`), and
+a selector that names more than one device. Until then the preflight refuses S 2.1 on a GPU it cannot fit, and on the
+CPU only warns.
