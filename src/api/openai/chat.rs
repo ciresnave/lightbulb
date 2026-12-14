@@ -1337,11 +1337,13 @@ pub struct ExtraSampling {
 
 /// `false` for `null` and `{}`, the two `logit_bias` values that change nothing.
 fn asks_for_bias<'de, D: serde::Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
-    Ok(match <serde_json::Value as serde::Deserialize>::deserialize(d)? {
-        serde_json::Value::Null => false,
-        serde_json::Value::Object(entries) => !entries.is_empty(),
-        _ => true,
-    })
+    Ok(
+        match <serde_json::Value as serde::Deserialize>::deserialize(d)? {
+            serde_json::Value::Null => false,
+            serde_json::Value::Object(entries) => !entries.is_empty(),
+            _ => true,
+        },
+    )
 }
 
 impl ExtraSampling {
