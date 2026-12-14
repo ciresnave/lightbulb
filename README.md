@@ -165,6 +165,7 @@ Current design and planning work lives in:
 - `docs/superpowers/plans/` — implementation plans
 - `docs/API.md` — the HTTP API
 - `docs/DEPLOYMENT.md` — running a server others can reach
+- `docs/MIGRATION.md` — what to change when upgrading
 - `docs/ARCHITECTURE.md` — how a request travels through the server
 - `docs/TUNING.md` — what each performance setting changes
 

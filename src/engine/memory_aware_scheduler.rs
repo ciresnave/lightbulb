@@ -353,14 +353,12 @@ impl MemoryAwareScheduler {
     /// budget right now? Reads only -- does not queue, submit or mutate
     /// anything, unlike `submit_request`/`allocate_pending_requests`.
     ///
-    /// This is deliberately simpler than those two: `current_memory_usage`
-    /// never moves off zero in the live serving path today (nothing calls
-    /// `submit_request` there yet -- that is slice 3's job, once this
-    /// slice gives `AppState.scheduler` a reason to be fed), so in
-    /// practice this checks one request's estimate against the *whole*
-    /// configured budget, not against concurrent load. That is still a
-    /// real, useful check: it rejects a single request whose own
-    /// `max_tokens` alone would blow the budget, which nothing does today.
+    /// The estimate is compared with what the budget has left. The serving
+    /// thread mirrors each admitted session into this scheduler and frees it
+    /// when the session ends (`ServingDriver::mirror_admission`), so usage
+    /// counts the live sessions that got a slot; one the budget could not hold
+    /// stays queued here and is not counted. A request whose own estimate is
+    /// larger than the whole budget is always refused.
     pub fn check_admission(&self, estimated_tokens: usize) -> Result<(), String> {
         let estimated_memory = self.estimate_request_memory(estimated_tokens);
         let available = self.get_available_memory();
