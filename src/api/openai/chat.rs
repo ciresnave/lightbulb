@@ -224,8 +224,48 @@ pub struct ToolCallFunction {
     pub arguments: String,
 }
 
+/// [`ChatMessage`] as a client sends it: an assistant turn that only called tools has `content: null`, or none.
+#[derive(Deserialize)]
+struct ChatMessageWire {
+    role: String,
+    content: Option<String>,
+    name: Option<String>,
+    tool_calls: Option<Vec<ToolCall>>,
+    tool_call_id: Option<String>,
+    reasoning_content: Option<String>,
+    reasoning: Option<String>,
+}
+
+impl TryFrom<ChatMessageWire> for ChatMessage {
+    type Error = &'static str;
+
+    fn try_from(w: ChatMessageWire) -> Result<Self, Self::Error> {
+        let only_calls =
+            w.role == "assistant" && w.tool_calls.as_ref().is_some_and(|c| !c.is_empty());
+        let content = match w.content {
+            Some(content) => content,
+            None if only_calls => String::new(),
+            None => {
+                return Err(
+                    "`content` is required, except on an assistant message with `tool_calls`",
+                );
+            }
+        };
+        Ok(Self {
+            role: w.role,
+            content,
+            name: w.name,
+            tool_calls: w.tool_calls,
+            tool_call_id: w.tool_call_id,
+            reasoning_content: w.reasoning_content,
+            reasoning: w.reasoning,
+        })
+    }
+}
+
 /// Chat message
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(try_from = "ChatMessageWire")]
 pub struct ChatMessage {
     /// Role: system, user, assistant, tool, function
     pub role: String,
@@ -835,14 +875,10 @@ fn build_prompt(state: &AppState, messages: &[ChatMessage], kwargs: TemplateKwar
         })
         .collect();
 
-    let mut values = role_and_content(&raw);
-    for (value, message) in values.iter_mut().zip(messages) {
-        add_reasoning(value, message);
-    }
     build_prompt_from_values(
         state.model().chat_template.as_deref(),
         &raw,
-        &values,
+        &template_messages(messages),
         kwargs,
     )
 }
@@ -4814,6 +4850,58 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// Earlier tool calls and their results reach the template whether or not the follow-up offers tools again.
+    #[tokio::test]
+    async fn history_tool_calls_reach_the_template() {
+        for tools in [
+            serde_json::json!(null),
+            serde_json::json!([{"type": "function", "function": {"name": "get_weather"}}]),
+        ] {
+            let (_, prompts) = post_laguna(
+                "x</think>Sunny.",
+                serde_json::json!({"messages": tool_history(serde_json::json!("")), "tools": tools}),
+            )
+            .await;
+            assert!(
+                prompts[0].contains("<arg_key>city</arg_key>")
+                    && prompts[0].contains("sunny, 21 C"),
+                "{tools}: {:?}",
+                prompts[0]
+            );
+        }
+    }
+
+    /// An assistant turn that only called tools may carry `content: null`, or none; other roles may not.
+    #[test]
+    fn only_an_assistant_tool_call_turn_may_omit_content() {
+        let parse = |v: serde_json::Value| serde_json::from_value::<ChatMessage>(v);
+        for history in [
+            tool_history(serde_json::json!(null)),
+            tool_history(serde_json::json!("")),
+        ] {
+            assert_eq!(parse(history[1].clone()).expect("assistant").content, "");
+        }
+        let mut omitted = tool_history(serde_json::json!(null))[1].clone();
+        omitted.as_object_mut().expect("object").remove("content");
+        assert_eq!(parse(omitted).expect("omitted content").content, "");
+        for refused in [
+            serde_json::json!({"role": "user", "content": null}),
+            serde_json::json!({"role": "user"}),
+            serde_json::json!({"role": "assistant"}),
+        ] {
+            assert!(parse(refused.clone()).is_err(), "{refused}");
+        }
+    }
+
+    fn tool_history(assistant_content: serde_json::Value) -> serde_json::Value {
+        serde_json::json!([
+            {"role": "user", "content": "Weather in Paris?"},
+            {"role": "assistant", "content": assistant_content, "tool_calls": [{"id": "call_1",
+                "type": "function", "function": {"name": "get_weather", "arguments": "{\"city\":\"Paris\"}"}}]},
+            {"role": "tool", "tool_call_id": "call_1", "content": "sunny, 21 C"},
+        ])
     }
 
     #[tokio::test]
