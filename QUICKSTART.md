@@ -2,7 +2,7 @@
 
 ## Prerequisites
 
-- Rust toolchain (1.70+)
+- Rust, at the version pinned in `rust-toolchain.toml`
 - PostgreSQL database
 - (Optional) CUDA toolkit for GPU acceleration
 
@@ -25,16 +25,12 @@ export DATABASE_URL="postgresql://user:password@localhost/lightbulb"
 cargo build --release
 
 # GPU build (with CUDA)
-cargo build --release --features cuda
+cargo build --release --features fuel-cuda
 ```
 
 ## Step 3: Initialize Database
 
-The migrations run automatically on server startup, but you can also run them manually:
-
-```bash
-sqlx migrate run
-```
+Nothing to run: the server creates and migrates its tables when it starts. Start it once (step 5) before step 4.
 
 ## Step 4: Create Bootstrap Admin Key
 
@@ -171,8 +167,6 @@ The full list (all 36 `LIGHTBULB_*` variables, with defaults and what refuses to
 # Check PostgreSQL is running
 psql $DATABASE_URL -c "SELECT 1;"
 
-# Check migrations
-sqlx migrate info
 ```
 
 ### Model Loading Errors
