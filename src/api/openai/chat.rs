@@ -959,6 +959,24 @@ pub(crate) fn build_prompt_from_raw(
     build_prompt_from_values(template, raw, &role_and_content(raw), kwargs)
 }
 
+/// The template values for one contract attempt. `attempt` is the executor's list: the client's history, with a
+/// system message prepended when the history had none, then the rejected replies and corrections. The client's
+/// turns keep what only `history` carries (tool calls, tool call ids, names, reasoning) and take their content
+/// from `attempt`, where the contract instruction was appended.
+fn contract_values(
+    history: &[serde_json::Value],
+    attempt: &[crate::contracts::validation::RawMessage],
+) -> Vec<serde_json::Value> {
+    let prepended = usize::from(!history.iter().any(|v| v["role"] == "system"));
+    let mut values = role_and_content(attempt);
+    for (slot, original) in values.iter_mut().skip(prepended).zip(history) {
+        let content = slot["content"].take();
+        *slot = original.clone();
+        slot["content"] = content;
+    }
+    values
+}
+
 /// [`build_prompt_from_raw`] where the template reads `values`, which may carry more than `raw` does; `raw` is
 /// what the legacy join uses.
 fn build_prompt_from_values(
@@ -1554,6 +1572,8 @@ async fn create_chat_completion_with_contract(
         })
         .collect();
 
+    let history = template_messages(&request.messages);
+
     // Cloned/copied out of `state` before the closure, because the closure
     // must be `Fn` and outlives this borrow.
     let template = state.model().chat_template;
@@ -1581,8 +1601,8 @@ async fn create_chat_completion_with_contract(
         // attempts, so a prompt rendered once here would be stale from attempt
         // 2 onward.
         //
-        // `build_prompt_from_raw` is the same function the plain and streaming
-        // paths use. What that guarantees is narrower than it looks: the
+        // `build_prompt_from_values` is the function under the plain and streaming
+        // paths too. What that guarantees is narrower than it looks: the
         // *logic* — including the `add_special_tokens` answer — has one
         // definition, so it cannot be changed here without changing it there.
         // It does not guarantee this path calls it. The call below can be
@@ -1596,7 +1616,8 @@ async fn create_chat_completion_with_contract(
         move |msgs: Vec<RawMessage>| {
             let tx = tx.clone();
             let queue_depth = queue_depth.clone();
-            let prompt = build_prompt_from_raw(template.as_deref(), &msgs, kwargs);
+            let values = contract_values(&history, &msgs);
+            let prompt = build_prompt_from_values(template.as_deref(), &msgs, &values, kwargs);
             let in_reasoning =
                 super::reasoning::starts_in_reasoning(template.as_deref(), &prompt.text);
             let remaining_ms = deadline
@@ -1805,7 +1826,7 @@ mod tests {
     ///
     /// This is not a contrived fixture. It is the shape of
     /// Mistral-7B-Instruct-v0.1/v0.2's and Gemma's real templates, which is why
-    /// `build_prompt_from_raw`'s `Err` arm is a live path on the contract route
+    /// `build_prompt_from_values`'s `Err` arm is a live path on the contract route
     /// rather than a rare one: on such a checkpoint every attempt of every
     /// contract request takes it.
     const RAISES_ON_SYSTEM_TEMPLATE: &str = r#"{{ bos_token }}{% for message in messages %}{% if message['role'] == 'user' %}{{ '[INST] ' + message['content'] + ' [/INST]' }}{% elif message['role'] == 'assistant' %}{{ message['content'] + eos_token }}{% else %}{{ raise_exception('Only user and assistant roles are supported!') }}{% endif %}{% endfor %}"#;
@@ -2199,12 +2220,13 @@ mod tests {
 
     // ─── The contract path, at both of its entry points ─────────────────────
     //
-    // `build_prompt_from_raw` has two contract call sites —
+    // The contract route has two rendering call sites —
     // `contract_runner::execute_contract_with_runner` for direct callers, and
     // `create_chat_completion_with_contract` for a real
     // `POST /v1/chat/completions` carrying `lightbulb.output_contract`. Sharing
-    // the builder makes the two agree about *logic*; it does not stop either
-    // `build_prompt_from_raw(...)` call from being replaced wholesale with
+    // the builder (`build_prompt_from_raw` is `build_prompt_from_values` over role
+    // and content) makes the two agree about *logic*; it does not stop either
+    // call from being replaced wholesale with
     // `BuiltPrompt::raw(legacy_join(&msgs))`, which is a one-line revert of this
     // change at whichever site is unguarded. So each site has its own test
     // below, and both go through the shared assertion.
@@ -2536,7 +2558,7 @@ mod tests {
     ///
     /// The sibling test above covers `execute_contract_with_runner`, a
     /// convenience wrapper for direct callers. It cannot cover this: the two
-    /// share `build_prompt_from_raw`, but sharing a builder only makes the
+    /// share the builder under `build_prompt_from_raw`, but sharing a builder only makes the
     /// two agree about the *logic* — either call to it can be replaced
     /// wholesale, and replacing this one is a revert of the entire change at
     /// the only site an HTTP request touches.
@@ -2677,10 +2699,77 @@ mod tests {
         );
     }
 
+    /// The contract path keeps a tool conversation's history, on the first attempt and on the retry, whether or
+    /// not the client sent a system message (which decides where the contract instruction goes).
+    #[tokio::test]
+    async fn the_contract_path_keeps_tool_history() {
+        const TEMPLATE: &str = "{% for m in messages %}[{{ m.role }}|{{ m.content }}\
+            {% if m.tool_calls %}|call={{ m.tool_calls[0].function.name }}{% endif %}\
+            {% if m.tool_call_id %}|id={{ m.tool_call_id }}{% endif %}]{% endfor %}";
+        for system in [false, true] {
+            let dir = checkpoint_with_template("contract-tool-history", TEMPLATE);
+            let template = crate::api::chat_template::resolve_for_serving(&dir)
+                .expect("the fixture's tokenizer_config.json must resolve a template");
+            let (tx, runner) = stub_runner();
+            let state = state_with_runner(Some(template), Some(tx));
+
+            let mut messages = vec![
+                serde_json::json!({"role": "user", "content": "weather?"}),
+                serde_json::json!({"role": "assistant", "content": null, "tool_calls": [{
+                    "id": "c1", "type": "function",
+                    "function": {"name": "get_weather", "arguments": "{}"}
+                }]}),
+                serde_json::json!({"role": "tool", "content": "sunny", "tool_call_id": "c1"}),
+            ];
+            if system {
+                messages.insert(
+                    0,
+                    serde_json::json!({"role": "system", "content": "Be brief."}),
+                );
+            }
+            let request: ChatCompletionRequest = serde_json::from_value(serde_json::json!({
+                "model": "lightbulb-default",
+                "messages": messages,
+                "max_tokens": 8,
+                "temperature": 0.0,
+                "lightbulb": {
+                    "output_contract": {"type": "enum_choice", "choices": ["yes", "no"]},
+                    "max_attempts": 2
+                }
+            }))
+            .expect("the request body must deserialize");
+            let response =
+                chat_completions(State(state), axum::http::HeaderMap::new(), Json(request))
+                    .await
+                    .into_response();
+            assert_eq!(response.status(), StatusCode::OK);
+
+            let jobs = runner.join().expect("stub runner panicked");
+            assert_eq!(jobs.len(), 2, "system={system}: expected a retry");
+            for (prompt, _) in &jobs {
+                assert!(
+                    prompt.contains("|call=get_weather]"),
+                    "system={system}: {prompt}"
+                );
+                assert!(
+                    prompt.contains("[tool|sunny|id=c1]"),
+                    "system={system}: {prompt}"
+                );
+                // The turns did not shift: the instruction sits on the system turn only.
+                assert!(prompt.starts_with("[system|"), "system={system}: {prompt}");
+                assert!(
+                    prompt.contains("[user|weather?]"),
+                    "system={system}: {prompt}"
+                );
+                assert_eq!(prompt.contains("[system|Be brief."), system, "{prompt}");
+            }
+        }
+    }
+
     /// A template that rejects the system role falls back to the legacy join —
     /// with `add_special_tokens: true`, because the join carries no BOS.
     ///
-    /// `build_prompt_from_raw`'s `Err` arm is not a rare path on the contract
+    /// `build_prompt_from_values`'s `Err` arm is not a rare path on the contract
     /// route. `inject_contract_instruction` puts a system message in *every*
     /// contract request, and Mistral-7B-Instruct-v0.1/v0.2 and Gemma all ship
     /// templates that `raise_exception` on one — so on those checkpoints this

@@ -6,7 +6,8 @@ has a new public field, `has_logit_bias`.
 
 Multi-turn tool use on `/v1/chat/completions`: an assistant message with `tool_calls` may now carry `content: null`
 or no `content` (both were refused), and earlier `tool_calls` and tool results reach the model's chat template when
-the follow-up request offers no tools or sets `tool_choice: "none"` (only `role` and `content` did).
+the follow-up request offers no tools or sets `tool_choice: "none"` (only `role` and `content` did). Requests with `lightbulb.output_contract` keep them
+too, on every attempt.
 
 `docs/MIGRATION.md`: what to change when upgrading, for the breaking releases since 0.29.0 that ask something of an
 operator or a library user (ROADMAP D2), written from this file; no upgrade was run from it.
