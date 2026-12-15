@@ -162,9 +162,9 @@ fn gguf_resident_bytes_of(path: &Path) -> Option<u64> {
 /// Largest SafeTensors header this reads. Real ones are well under a few MiB.
 const MAX_SAFETENSORS_HEADER: u64 = 64 * 1024 * 1024;
 
-/// `(tensor name, element count)` for every tensor in the header of one
+/// `(tensor name, element count, header dtype)` for every tensor in the header of one
 /// SafeTensors file; `None` when the header cannot be read.
-fn safetensors_elements(file: &Path) -> Option<Vec<(String, u64)>> {
+fn safetensors_elements(file: &Path) -> Option<Vec<(String, u64, String)>> {
     use std::io::Read;
     let mut f = std::fs::File::open(file).ok()?;
     let file_len = f.metadata().ok()?.len();
@@ -187,7 +187,8 @@ fn safetensors_elements(file: &Path) -> Option<Vec<(String, u64)>> {
                 .as_array()?
                 .iter()
                 .try_fold(1u64, |n, d| Some(n.saturating_mul(d.as_u64()?)))?;
-            Some((name, elements))
+            let dtype = tensor.get("dtype")?.as_str()?.to_string();
+            Some((name, elements, dtype))
         })
         .collect()
 }
@@ -196,12 +197,35 @@ fn safetensors_elements(file: &Path) -> Option<Vec<(String, u64)>> {
 /// (`load_llama_f32_from_dir`) widens every one to f32, and builds the output
 /// head from the embedding table when the checkpoint ties the two.
 fn safetensors_resident_bytes_of(dir: &Path) -> Option<u64> {
+    safetensors_resident_bytes_with(dir, super::precision::ServingPrecision::for_path(dir))
+}
+
+/// True for the matrices the stock loader keeps in the checkpoint's own dtype (the projections and the output
+/// head); the embedding and the norm gains are always f32.
+fn is_projection(name: &str) -> bool {
+    name == "lm_head.weight"
+        || ((name.contains(".self_attn.") || name.contains(".mlp."))
+            && name.ends_with("_proj.weight"))
+}
+
+/// [`safetensors_resident_bytes_of`] at an explicit precision. In `bf16` a projection stored as BF16 counts 2 bytes
+/// per element (the stock loader keeps it), everything else 4; in `f32` every tensor counts 4.
+fn safetensors_resident_bytes_with(
+    dir: &Path,
+    precision: super::precision::ServingPrecision,
+) -> Option<u64> {
+    let bf16 = precision == super::precision::ServingPrecision::Bf16;
     let mut total = 0u64;
     let mut embedding = 0u64;
     let mut has_head = false;
     for file in super::loader::safetensors_files(dir).ok()? {
-        for (name, elements) in safetensors_elements(&file)? {
-            total = total.saturating_add(elements);
+        for (name, elements, dtype) in safetensors_elements(&file)? {
+            let width = if bf16 && is_projection(&name) && dtype == "BF16" {
+                2
+            } else {
+                4
+            };
+            total = total.saturating_add(elements.saturating_mul(width));
             match name.as_str() {
                 "model.embed_tokens.weight" => embedding = elements,
                 "lm_head.weight" => has_head = true,
@@ -210,9 +234,9 @@ fn safetensors_resident_bytes_of(dir: &Path) -> Option<u64> {
         }
     }
     if !has_head {
-        total = total.saturating_add(embedding);
+        total = total.saturating_add(embedding.saturating_mul(4));
     }
-    Some(total.saturating_mul(4))
+    Some(total)
 }
 
 /// Bytes the weights at `path` will occupy on the serving device: the larger of
@@ -238,6 +262,9 @@ pub(crate) struct KvShape {
     pub layers: u64,
     pub kv_heads: u64,
     pub head_dim: u64,
+    /// Bytes of one KV element: 4 (f32), or 2 for a SafeTensors directory served in bf16
+    /// ([`super::precision::ServingPrecision`]).
+    pub element_bytes: u64,
 }
 
 impl KvShape {
@@ -247,7 +274,7 @@ impl KvShape {
             .saturating_mul(2)
             .saturating_mul(self.kv_heads)
             .saturating_mul(self.head_dim)
-            .saturating_mul(KV_ELEMENT_BYTES)
+            .saturating_mul(self.element_bytes)
     }
 }
 
@@ -281,6 +308,7 @@ fn kv_shape_of_gguf(content: &crate::gguf::Content) -> Option<KvShape> {
         layers: key("block_count").ok()?,
         kv_heads: key("attention.head_count_kv").unwrap_or(heads),
         head_dim: gguf_head_dim(arch, heads, key)?,
+        element_bytes: KV_ELEMENT_BYTES,
     })
 }
 
@@ -292,6 +320,7 @@ fn laguna_kv_shape(md: &std::collections::HashMap<String, crate::gguf::Value>) -
         layers: key("block_count")?,
         kv_heads: key("attention.head_count_kv")?,
         head_dim: key("attention.key_length")?,
+        element_bytes: KV_ELEMENT_BYTES,
     })
 }
 
@@ -315,6 +344,7 @@ fn kv_shape_of_config_json(dir: &Path) -> Option<KvShape> {
         layers: get("num_hidden_layers")?,
         kv_heads: get("num_key_value_heads").unwrap_or(heads),
         head_dim: get("head_dim").or_else(|| get("hidden_size").map(|h| h / heads))?,
+        element_bytes: super::precision::ServingPrecision::for_path(dir).kv_element_bytes(),
     })
 }
 
@@ -628,6 +658,32 @@ mod tests {
     }
 
     #[test]
+    fn bf16_serving_counts_only_the_bf16_projections_at_two_bytes() {
+        use super::super::precision::ServingPrecision;
+        let dir = tempfile::tempdir().unwrap();
+        let file = bf16_safetensors(&[
+            ("model.embed_tokens.weight", &[100, 8]),
+            ("model.layers.0.self_attn.q_proj.weight", &[8, 8]),
+            ("model.layers.0.mlp.down_proj.weight", &[8, 16]),
+            ("model.layers.0.input_layernorm.weight", &[8]),
+            ("lm_head.weight", &[100, 8]),
+        ]);
+        std::fs::write(dir.path().join("model.safetensors"), file).unwrap();
+        let elements = |n: u64| n;
+        // f32: every tensor is widened to 4 bytes.
+        let all = elements(800 + 64 + 128 + 8 + 800);
+        assert_eq!(
+            safetensors_resident_bytes_with(dir.path(), ServingPrecision::F32),
+            Some(all * 4)
+        );
+        // bf16: the three projections (q, down, head) are 2 bytes; the embedding and the norm gain stay 4.
+        assert_eq!(
+            safetensors_resident_bytes_with(dir.path(), ServingPrecision::Bf16),
+            Some((64 + 128 + 800) * 2 + (800 + 8) * 4)
+        );
+    }
+
+    #[test]
     fn a_tied_head_is_counted_twice_because_the_loader_materialises_it() {
         let dir = tempfile::tempdir().unwrap();
         for (file, name, shape) in [
@@ -815,7 +871,8 @@ mod tests {
             Some(KvShape {
                 layers: 40,
                 kv_heads: 8,
-                head_dim: 128
+                head_dim: 128,
+                element_bytes: 4,
             })
         );
     }
@@ -826,6 +883,7 @@ mod tests {
             layers: 32,
             kv_heads: 8,
             head_dim: 128,
+            element_bytes: 4,
         };
         // 32 x 2 x 8 x 128 x 4 B = 256 KiB per token; 2 sessions x 4096 tokens.
         assert_eq!(kv_pool_bytes(shape, 2, 4096), 2 * 4096 * 256 * 1024);
@@ -844,7 +902,8 @@ mod tests {
             Some(KvShape {
                 layers: 32,
                 kv_heads: 8,
-                head_dim: 128
+                head_dim: 128,
+                element_bytes: 4,
             })
         );
         // Qwen3 declares `key_length`, which wins over embedding / heads.
@@ -864,7 +923,8 @@ mod tests {
             Some(KvShape {
                 layers: 36,
                 kv_heads: 8,
-                head_dim: 128
+                head_dim: 128,
+                element_bytes: 4,
             })
         );
     }
@@ -898,7 +958,8 @@ mod tests {
             Some(KvShape {
                 layers: 22,
                 kv_heads: 4,
-                head_dim: 64
+                head_dim: 64,
+                element_bytes: 4,
             })
         );
         // GQA key absent: every head has its own KV.
@@ -919,6 +980,7 @@ mod tests {
             layers: 32,
             kv_heads: 8,
             head_dim: 128,
+            element_bytes: 4,
         };
         let weights = 10u64 << 30;
         let rt = Mock(Some(12 << 30), Some(12 << 30)); // a 12 GiB GPU

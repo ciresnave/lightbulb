@@ -105,6 +105,7 @@ pub mod loader_gguf_qwen3;
 pub mod memory_shape;
 pub mod model_runner;
 pub mod policies;
+pub mod precision;
 pub mod prefix_retention;
 pub mod preflight;
 pub mod pull;

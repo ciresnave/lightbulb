@@ -258,6 +258,8 @@ name = "decode_step_bench"
 test = true
 
 [dev-dependencies]
+# Builds bf16 weights for the bf16-serving tests (already in the lockfile through Fuel).
+half = "2"
 # The published Fuel block reader, the reader the synthetic Q3_K/Q4_K/Q5_K encoders (tests/support/gguf.rs) are built to
 # feed: tests/gguf_kquant_encoders.rs decodes their output through it (crates.io version, no path or git source).
 fuel-quantized = "0.95.2"

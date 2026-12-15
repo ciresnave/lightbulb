@@ -16,3 +16,9 @@ Also records in `ROADMAP.md` (I1) a greedy comparison of Laguna XS 2.1 with llam
 
 `decode_step_bench` keeps a local benchmark history when `LB_BENCH_HISTORY` names a file: it appends one JSON line per
 run and prints the change since the last run of the same model file, device, prompt length and step count.
+
+New, opt-in: `LIGHTBULB_SERVING_PRECISION=bf16` serves a SafeTensors-directory model with bf16 projection matrices and a
+bf16 KV pool (about half the bytes of each); the default stays `f32` and every existing golden is unchanged. bf16 runs Fuel's
+promoted regime (155 promoting casts per realize on TinyLlama 1.1B per Fuel, different accumulation), so its logits differ.
+A `.gguf` ignores it. Verified on a tiny synthetic model on CPU only (its own frozen tokens, alone and batched); no real-model
+memory, speed or divergence measurement yet. An unknown value refuses to load.

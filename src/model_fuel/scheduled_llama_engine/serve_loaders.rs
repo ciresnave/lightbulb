@@ -109,9 +109,16 @@ pub(super) fn serve_f32(
     model_path: &Path,
     context_length: usize,
     config: BatchedServeConfig,
+    precision: super::super::precision::ServingPrecision,
     rx: Receiver<InferenceJob>,
 ) {
-    let loaded = match super::super::loader_f32::load_llama_f32_from_dir(model_path) {
+    use super::super::precision::ServingPrecision;
+    // `bf16` is the opt-in promoted regime (see `precision`); the default is the all-f32 path every golden uses.
+    let loaded = match precision {
+        ServingPrecision::F32 => super::super::loader_f32::load_llama_f32_from_dir(model_path),
+        ServingPrecision::Bf16 => super::super::loader::load_llama_from_dir(model_path),
+    };
+    let loaded = match loaded {
         Ok(l) => l,
         Err(e) => return load_failed(model_path, e, rx),
     };

@@ -771,6 +771,9 @@ struct BatchedServeConfig {
     prefix_retention_blocks: usize,
     /// Bytes of one KV block, from the model's dimensions (0 = unknown).
     kv_block_bytes: u64,
+    /// Dtype of the KV pool: f32, or bf16 for a SafeTensors directory served with
+    /// `LIGHTBULB_SERVING_PRECISION=bf16` (see `precision`).
+    kv_dtype: fuel::DType,
 }
 
 impl BatchedServeConfig {
@@ -796,6 +799,7 @@ impl BatchedServeConfig {
             prefix_sharing_enabled: false,
             prefix_retention_blocks: 0,
             kv_block_bytes: 0,
+            kv_dtype: fuel::DType::F32,
         })
     }
 }
@@ -817,7 +821,7 @@ fn run_batched<'m, M: fuel_inference::multi_session::PagedDecodeModel>(
     let fuel_scheduler = match FuelPagedSchedulerDriver::new(
         model,
         config.budget,
-        fuel::DType::F32,
+        config.kv_dtype,
         &config.device,
         config.policy,
         config.max_batch,
@@ -910,6 +914,10 @@ pub(crate) fn run_fuel_engine(
     } else {
         0
     };
+    let precision = match super::precision::ServingPrecision::from_env() {
+        Ok(p) => p,
+        Err(e) => return load_failed(model_path, anyhow::anyhow!(e), rx),
+    };
     config.kv_block_bytes = super::preflight::kv_shape(model_path).map_or(0, |shape| {
         super::memory_shape::MemoryShape::bytes_per_kv_block(&shape)
     });
@@ -926,9 +934,17 @@ pub(crate) fn run_fuel_engine(
         .extension()
         .is_some_and(|ext| ext.eq_ignore_ascii_case("gguf"));
     if is_gguf {
+        if precision != super::precision::ServingPrecision::F32 {
+            tracing::warn!(
+                "{} applies to SafeTensors directories only; {} is served as before",
+                super::precision::ENV,
+                model_path.display()
+            );
+        }
         serve_gguf(model_path, context_length, config, rx);
     } else {
-        serve_f32(model_path, context_length, config, rx);
+        config.kv_dtype = precision.kv_dtype();
+        serve_f32(model_path, context_length, config, precision, rx);
     }
 }
 
