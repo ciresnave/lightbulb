@@ -1,5 +1,11 @@
 # Name Mapping Integration Plans for Lightbulb Features
 
+> ## ⚠️ SUPERSEDED — describes code that no longer exists
+>
+> Its integration plans name `src/distribution/mod.rs`, which does not exist (no tracked file); the other module it
+> names, `src/cache/mod.rs`, does. Treat the plans as unbuilt ideas, not a schedule. Checked 2026-12-15 against
+> `lane-2026-12-14b`; `src/pruning/name_mapping.rs` is the name-mapping code that exists.
+
 **Purpose**: Comprehensive integration plans for extending dynamic name mapping to all Lightbulb modules  
 **Status**: PLANNING  
 **Dependencies**: M3.7 (Core name mapping), M4.1 (Model loading integration)
