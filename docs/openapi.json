@@ -873,6 +873,10 @@
             "type": "number",
             "description": "Multiplicative penalty on seen tokens, > 0; 1 disables (not an OpenAI field)."
           },
+          "logit_bias": {
+            "type": "object",
+            "description": "Not supported: any entry is a 400. null and {} are accepted."
+          },
           "presence_penalty": {
             "type": "number",
             "description": "Subtracted once from the logit of any token already generated.",
@@ -1017,6 +1021,10 @@
           "repetition_penalty": {
             "type": "number",
             "description": "Multiplicative penalty on seen tokens, > 0; 1 disables (not an OpenAI field)."
+          },
+          "logit_bias": {
+            "type": "object",
+            "description": "Not supported: any entry is a 400. null and {} are accepted."
           },
           "presence_penalty": {
             "type": "number",

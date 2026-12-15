@@ -17,6 +17,11 @@
 //! The KV pool is added to the figure for non-hybrid models (see
 //! `kv_pool_bytes`): the serving path allocates it as soon as the model is
 //! loaded, so weights alone under-count what the device must hold.
+//!
+//! A Laguna GGUF's stacked Q4_K or Q6_K expert tensors are used from the file
+//! mapping (Fuel 0.95.0), so loading does not commit memory for them. They are
+//! still counted: their pages become resident as experts are picked, so the
+//! process's working set keeps growing towards the full figure as it generates.
 
 /// A generous block size: large enough that `kv_blocks_required`'s ceiling
 /// division wastes little, small enough that a short prompt does not reserve
