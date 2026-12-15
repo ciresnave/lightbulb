@@ -22,3 +22,5 @@ bf16 KV pool (about half the bytes of each); the default stays `f32` and every e
 promoted regime (155 promoting casts per realize on TinyLlama 1.1B per Fuel, different accumulation), so its logits differ.
 A `.gguf` ignores it. Verified on a tiny synthetic model on CPU only (its own frozen tokens, alone and batched); no real-model
 memory, speed or divergence measurement yet. An unknown value refuses to load.
+
+`persistant`, `persistant-sqlx` and `persistant-relational` move from 0.28.4 to 0.29.6 (no source change was needed; the library and test targets compile and the 1024 library tests pass; the Postgres tests need a database and were not run locally).
