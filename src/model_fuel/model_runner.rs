@@ -29,8 +29,8 @@ impl ModelRunner {
     /// f32 weights by construction. Any other value returns an
     /// [`UnsupportedDtype`](crate::engine::model_runner::UnsupportedDtype) error (nothing is spawned) rather than being
     /// ignored. Silently serving f32 for a "bf16" request would be a lie
-    /// about numerics; honouring it needs Fuel's F32-activation x BF16/F16
-    /// weight matmul (fuel#489, 0.25.13+), which is not wired here yet.
+    /// about numerics; BF16 weights are an opt-in for the whole
+    /// process (`LIGHTBULB_SERVING_PRECISION=bf16`), not a per-call `dtype`.
     ///
     /// `scheduler` is mirrored by `ServingDriver`'s real admission/departure
     /// (`src/model_fuel/scheduled_llama_engine.rs`, `SCHEDULER_METRICS_LIVE`).
