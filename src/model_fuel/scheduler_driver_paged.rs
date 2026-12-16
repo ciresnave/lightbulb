@@ -408,6 +408,101 @@ mod tests {
         }
     }
 
+    /// [`tiny_model`]'s weights with every projection matrix stored as bf16 (the embedding and the norm gains stay
+    /// f32), the shape the stock loader gives a bf16 checkpoint (`LIGHTBULB_SERVING_PRECISION=bf16`).
+    fn tiny_bf16_model(seed: u32) -> LlamaModel {
+        use fuel::lazy::WeightStorage;
+        let cfg = tiny_cfg();
+        let mut w = tiny_weights(&cfg, seed);
+        let bf16 = |ws: &WeightStorage| match ws {
+            WeightStorage::F32(a) => WeightStorage::BF16(Arc::from(
+                a.iter()
+                    .map(|&v| half::bf16::from_f32(v))
+                    .collect::<Vec<_>>(),
+            )),
+            other => other.clone(),
+        };
+        for l in &mut w.layers {
+            for m in [
+                &mut l.attn_q,
+                &mut l.attn_k,
+                &mut l.attn_v,
+                &mut l.attn_o,
+                &mut l.ffn_gate,
+                &mut l.ffn_up,
+                &mut l.ffn_down,
+            ] {
+                *m = bf16(m);
+            }
+        }
+        w.output = bf16(&w.output);
+        LlamaModel {
+            config: cfg,
+            weights: w,
+        }
+    }
+
+    /// Greedy tokens of each prompt served together on `model` with a KV pool of `kv`.
+    fn greedy_tokens(model: &LlamaModel, kv: fuel::DType, prompts: &[&[u32]]) -> Vec<Vec<u32>> {
+        let mut d = FuelPagedSchedulerDriver::new(
+            model,
+            generous_budget(),
+            kv,
+            &Device::cpu(),
+            PagedSchedulePolicy::AdmissionOrder,
+            8,
+            None,
+        )
+        .expect("the driver must build");
+        let ids: Vec<SessionId> = prompts
+            .iter()
+            .map(|p| {
+                d.try_admit(p, 12, 0.0, None, Default::default())
+                    .expect("admitted")
+            })
+            .collect();
+        let mut by_id: HashMap<SessionId, Vec<u32>> = HashMap::new();
+        while d.has_active_sessions() {
+            for (id, tok) in d.step().expect("step must not error") {
+                by_id.entry(id).or_default().push(tok);
+            }
+        }
+        ids.iter()
+            .map(|id| by_id.remove(id).unwrap_or_default())
+            .collect()
+    }
+
+    /// ROADMAP B19: the opt-in bf16 serving mode (bf16 projections, bf16 KV pool). These are its OWN goldens: the f32
+    /// goldens do not apply, because bf16 weights run the promoted regime (an upcast at every mixed matmul, different
+    /// accumulation). The frozen tokens below were captured on this tiny model on CPU; a change to them is a change
+    /// in the bf16 numerics, to be read, not re-captured blindly.
+    #[test]
+    fn bf16_serving_emits_its_own_frozen_tokens_alone_and_batched() {
+        use fuel::lazy::WeightStorage;
+        let model = tiny_bf16_model(5);
+        // The control: the projections really are bf16, so the equalities below are not the f32 path in disguise.
+        assert!(matches!(
+            model.weights.layers[0].attn_q,
+            WeightStorage::BF16(_)
+        ));
+        assert!(matches!(model.weights.output, WeightStorage::BF16(_)));
+
+        let a: &[u32] = &[1, 2, 3];
+        let b: &[u32] = &[4, 5, 6, 7];
+        let alone = greedy_tokens(&model, fuel::DType::BF16, &[a]).remove(0);
+        assert_eq!(
+            alone,
+            [5, 12, 12, 12, 12, 12, 12, 12, 12, 12, 8, 8],
+            "bf16 golden"
+        );
+        let batched = greedy_tokens(&model, fuel::DType::BF16, &[a, b]);
+        assert_eq!(batched[0], alone, "A batched with B");
+        assert_ne!(
+            batched[0], batched[1],
+            "two prompts collapsed to one answer"
+        );
+    }
+
     fn tiny_model(seed: u32) -> LlamaModel {
         let cfg = tiny_cfg();
         LlamaModel {

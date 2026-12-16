@@ -207,6 +207,7 @@ mod tests {
             layers: 32,
             kv_heads: 8,
             head_dim: 128,
+            element_bytes: 4,
         };
         assert!(!shape.is_hybrid());
         assert_eq!(shape.fixed_state_bytes_per_session(), 0);

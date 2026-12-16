@@ -40,20 +40,9 @@
 //! }
 //! ```
 //!
-//! A successful response carries an extra top-level `lightbulb_result` field:
-//!
-//! ```json
-//! {
-//!   "lightbulb_result": {
-//!     "contract_type": "enum_choice",
-//!     "attempts": 1,
-//!     "parse_success": true,
-//!     "model_id": "my-model",
-//!     "latency_ms": 142,
-//!     "output": { "type": "enum_choice", "choice": "yes" }
-//!   }
-//! }
-//! ```
+//! A successful response is an ordinary chat completion: the final attempt's text is in `choices[0]`, and `usage`
+//! counts every attempt. The response carries no parse outcome: the `lightbulb_result` extension field was retired,
+//! so a client that needs a guaranteed shape should send the standard `response_format` instead.
 
 pub mod commit_block;
 pub mod enum_choice;

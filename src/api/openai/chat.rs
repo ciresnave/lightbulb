@@ -372,9 +372,6 @@ pub struct ChatCompletionResponse {
     pub choices: Vec<ChatChoice>,
     /// Token counts.
     pub usage: Option<Usage>,
-    /// Contract execution metadata (only present when `output_contract` was used).
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub lightbulb_result: Option<crate::contracts::ContractResult>,
 }
 
 /// Chat completion choice
@@ -1234,7 +1231,6 @@ async fn create_chat_completion(
                 completion_tokens: result.completion_tokens,
                 total_tokens: result.prompt_tokens + result.completion_tokens,
             }),
-            lightbulb_result: None,
         });
     }
 
@@ -1279,7 +1275,6 @@ async fn create_chat_completion(
         // nothing about `prompt_tokens`. `/v1/completions` already degrades
         // this way, so the two endpoints now match.
         usage: None,
-        lightbulb_result: None,
     })
 }
 
@@ -1667,8 +1662,9 @@ async fn create_chat_completion_with_contract(
     build_contract_response(&request, exec)
 }
 
-/// Build a [`ChatCompletionResponse`] that carries a contract result in the
-/// `lightbulb_result` field alongside the raw model output in `choices`.
+/// Build a [`ChatCompletionResponse`] from a contract run: the final attempt's
+/// text in `choices`. The parse outcome is not in the response (the
+/// `lightbulb_result` field was retired).
 ///
 /// `finish_reason` and `usage` come from the runner via
 /// [`ContractExecutionResult`], not from this function. `usage` therefore
@@ -1716,7 +1712,6 @@ fn build_contract_response(
             completion_tokens: exec.completion_tokens,
             total_tokens: exec.prompt_tokens + exec.completion_tokens,
         }),
-        lightbulb_result: Some(exec.result),
     })
 }
 
@@ -1785,7 +1780,6 @@ mod tests {
         assert_eq!(usage.total_tokens, 44);
         // The one thing this change must NOT touch.
         assert_eq!(resp.choices[0].message.content, "yes");
-        assert!(resp.lightbulb_result.is_some());
     }
 
     /// `None` (zero inferences ran) degrades to `"stop"` rather than panicking.
@@ -3903,14 +3897,8 @@ mod tests {
 
         let body = json_body(response).await;
         assert!(
-            body["lightbulb_result"].is_object(),
-            "the response carries no contract result, so the contract path did \
-             not run: {body}"
-        );
-        assert_eq!(
-            body["lightbulb_result"]["parse_success"], false,
-            "control: the stub answers {UNPARSEABLE_REPLY:?}, which this contract \
-             must never accept — otherwise the retry assertion below is vacuous"
+            body.get("lightbulb_result").is_none(),
+            "the retired `lightbulb_result` field is back in the response: {body}"
         );
         assert_eq!(body["choices"][0]["message"]["content"], UNPARSEABLE_REPLY);
 
@@ -5092,7 +5080,6 @@ mod tests {
                 completion_tokens: 3,
                 total_tokens: 8,
             }),
-            lightbulb_result: None,
         }
     }
 

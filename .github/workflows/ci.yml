@@ -162,6 +162,12 @@ jobs:
       - name: Build (default features)
         run: cargo build --workspace --verbose
 
+      # The `vulkan` feature compiles code no other job builds, so a break in
+      # it would otherwise pass every check (ROADMAP C4, feature matrix).
+      # Compiles only: a hosted runner has no GPU.
+      - name: Compile with the vulkan feature (library and tests)
+        run: cargo test --features vulkan --no-run
+
   # Portfolio rule: every repo gets CI checks and branch protection that
   # requires them (CIRESNAVE-EXPECTATIONS.md §6.5). Mirrors coderipper's/
   # UniSQL's `deny` job and pinned action version; policy lives in

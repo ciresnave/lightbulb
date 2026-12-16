@@ -26,6 +26,19 @@ fail this way, raise the batch size (memory permitting) or lower the context len
 `LIGHTBULB_MODEL_CONTEXT_LENGTH` also bounds each request: when prompt plus `max_tokens` would not fit, `max_tokens` is
 cut to what is left and a warning is logged.
 
+## Serving a SafeTensors model in bf16 (opt-in)
+
+By default a SafeTensors directory is widened to f32 at load (about 4 bytes per weight) and the KV pool is f32. Setting
+`LIGHTBULB_SERVING_PRECISION=bf16` instead keeps a bf16 checkpoint's projection matrices bf16 and uses a bf16 KV pool,
+which roughly halves the projections and the KV bytes (the embedding and the norm gains stay f32). The startup memory
+check counts them that way.
+
+What it costs: bf16 weights run in Fuel's **promoted regime**: an upcast is inserted at every matmul that mixes bf16 and
+f32 (155 promoting casts per realize on TinyLlama 1.1B, as measured by Fuel), and accumulation differs from the f32 path.
+Logits are therefore not equal to the default path's, and the f32 parity goldens do not apply. The tests pin separate
+bf16 tokens on a tiny synthetic model; no speed, memory or divergence figure has been measured on a real model yet.
+A `.gguf` ignores the setting (a warning is logged). Leave it unset unless memory is the limit.
+
 ## Batching
 
 Every live request advances on every pass of the serving loop. `LIGHTBULB_MODEL_MAX_BATCH_SIZE` is the largest batched

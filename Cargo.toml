@@ -5,7 +5,7 @@
     license     = "MIT OR Apache-2.0"
     name        = "lightbulb"
     repository  = "https://github.com/ciresnave/lightbulb"
-    version     = "0.46.0"
+    version     = "0.47.0"
 
 [features]
     # CUDA, via Fuel only. Was `["candlelight/cuda", "fuel/cuda"]`; candlelight
@@ -85,7 +85,7 @@
     # Thin persistence layer over OpenDAL (crates.io, not git/path — CIRESNAVE-EXPECTATIONS §6.8).
     # Backs `cache::tiered_storage::FileDiskStore`'s disk tier; declares the needs it uses
     # (read/write/delete/atomic-replace) and is refused at open if the backend can't give them.
-    persistant         = "0.28.4"
+    persistant         = "0.29.6"
     rand               = "0.10"
     rayon              = "1.10"
     regex              = "1"
@@ -109,8 +109,8 @@
     futures-util       = "0.3"
     hex                = "0.4"
     reqwest            = { version = "0.13", default-features = false, features = ["json", "stream", "rustls-no-provider"] }
-    persistant-sqlx       = "0.28.4"
-    persistant-relational = "0.28.4"
+    persistant-sqlx       = "0.29.6"
+    persistant-relational = "0.29.6"
     # Only to pick a `TlsPolicy` for `PgBackend::connect_with` from
     # `DATABASE_URL`'s own `sslmode` (and to recognize a loopback host) --
     # see `tls_policy_for` in `api/mod.rs`. `connect_with`'s pool bounds
@@ -252,7 +252,14 @@ path = "src/bin/lightbulb-cli.rs"
 name = "lightbulb-probe"
 path = "src/bin/lightbulb-probe.rs"
 
+# `test = true` so `cargo test` runs the history tests inside the bench.
+[[example]]
+name = "decode_step_bench"
+test = true
+
 [dev-dependencies]
+# Builds bf16 weights for the bf16-serving tests (already in the lockfile through Fuel).
+half = "2"
 # The published Fuel block reader, the reader the synthetic Q3_K/Q4_K/Q5_K encoders (tests/support/gguf.rs) are built to
 # feed: tests/gguf_kquant_encoders.rs decodes their output through it (crates.io version, no path or git source).
 fuel-quantized = "0.95.2"
