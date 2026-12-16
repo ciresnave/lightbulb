@@ -162,9 +162,8 @@ fn gguf_resident_bytes_of(path: &Path) -> Option<u64> {
 /// Largest SafeTensors header this reads. Real ones are well under a few MiB.
 const MAX_SAFETENSORS_HEADER: u64 = 64 * 1024 * 1024;
 
-/// `(tensor name, element count, header dtype)` for every tensor in the header of one
-/// SafeTensors file; `None` when the header cannot be read.
-fn safetensors_elements(file: &Path) -> Option<Vec<(String, u64, String)>> {
+/// The JSON header of one SafeTensors file; `None` when it cannot be read or is implausibly long.
+fn safetensors_header(file: &Path) -> Option<serde_json::Map<String, serde_json::Value>> {
     use std::io::Read;
     let mut f = std::fs::File::open(file).ok()?;
     let file_len = f.metadata().ok()?.len();
@@ -176,20 +175,27 @@ fn safetensors_elements(file: &Path) -> Option<Vec<(String, u64, String)>> {
     }
     let mut header = Vec::new();
     f.take(len).read_to_end(&mut header).ok()?;
-    let header: serde_json::Map<String, serde_json::Value> =
-        serde_json::from_slice(&header).ok()?;
-    header
+    serde_json::from_slice(&header).ok()
+}
+
+/// `(name, element count, header dtype)` of one header entry; `None` when its shape or dtype is malformed.
+fn tensor_entry(name: String, tensor: &serde_json::Value) -> Option<(String, u64, String)> {
+    let elements = tensor
+        .get("shape")?
+        .as_array()?
+        .iter()
+        .try_fold(1u64, |n, d| Some(n.saturating_mul(d.as_u64()?)))?;
+    let dtype = tensor.get("dtype")?.as_str()?.to_string();
+    Some((name, elements, dtype))
+}
+
+/// `(tensor name, element count, header dtype)` for every tensor in the header of one
+/// SafeTensors file; `None` when the header cannot be read.
+fn safetensors_elements(file: &Path) -> Option<Vec<(String, u64, String)>> {
+    safetensors_header(file)?
         .into_iter()
         .filter(|(name, _)| name != "__metadata__")
-        .map(|(name, tensor)| {
-            let elements = tensor
-                .get("shape")?
-                .as_array()?
-                .iter()
-                .try_fold(1u64, |n, d| Some(n.saturating_mul(d.as_u64()?)))?;
-            let dtype = tensor.get("dtype")?.as_str()?.to_string();
-            Some((name, elements, dtype))
-        })
+        .map(|(name, tensor)| tensor_entry(name, &tensor))
         .collect()
 }
 
@@ -208,6 +214,15 @@ fn is_projection(name: &str) -> bool {
             && name.ends_with("_proj.weight"))
 }
 
+/// Bytes per element a tensor occupies once loaded: 2 for a BF16 projection kept bf16 (`bf16` serving), else 4.
+fn resident_width(name: &str, dtype: &str, bf16: bool) -> u64 {
+    if bf16 && is_projection(name) && dtype == "BF16" {
+        2
+    } else {
+        4
+    }
+}
+
 /// [`safetensors_resident_bytes_of`] at an explicit precision. In `bf16` a projection stored as BF16 counts 2 bytes
 /// per element (the stock loader keeps it), everything else 4; in `f32` every tensor counts 4.
 fn safetensors_resident_bytes_with(
@@ -220,23 +235,23 @@ fn safetensors_resident_bytes_with(
     let mut has_head = false;
     for file in super::loader::safetensors_files(dir).ok()? {
         for (name, elements, dtype) in safetensors_elements(&file)? {
-            let width = if bf16 && is_projection(&name) && dtype == "BF16" {
-                2
-            } else {
-                4
-            };
+            let width = resident_width(&name, &dtype, bf16);
             total = total.saturating_add(elements.saturating_mul(width));
-            match name.as_str() {
-                "model.embed_tokens.weight" => embedding = elements,
-                "lm_head.weight" => has_head = true,
-                _ => {}
-            }
+            embedding = if name == "model.embed_tokens.weight" {
+                elements
+            } else {
+                embedding
+            };
+            has_head |= name == "lm_head.weight";
         }
     }
-    if !has_head {
-        total = total.saturating_add(embedding.saturating_mul(4));
-    }
-    Some(total)
+    // A checkpoint that ties the head to the embedding has the loader build the head from the f32 embedding.
+    let tied_head = if has_head {
+        0
+    } else {
+        embedding.saturating_mul(4)
+    };
+    Some(total.saturating_add(tied_head))
 }
 
 /// Bytes the weights at `path` will occupy on the serving device: the larger of

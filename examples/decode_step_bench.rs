@@ -98,20 +98,29 @@ fn record(path: &Path, now: &Record) -> std::io::Result<()> {
     if unreadable > 0 {
         println!("history: {unreadable} line(s) could not be read and were ignored");
     }
-    match before {
-        None => println!("history: no earlier run to compare with"),
-        Some(b) => {
-            println!("history: since {} ({}):", b.commit, b.version);
-            println!("{}", change("prefill", b.prefill_ms, now.prefill_ms));
-            println!(
-                "{}",
-                change("second prefill", b.second_prefill_ms, now.second_prefill_ms)
-            );
-            if let (Some(x), Some(y)) = (b.decode_ms_median, now.decode_ms_median) {
-                println!("{}", change("decode median", x, y));
-            }
-        }
+    print_change_since(before.as_ref(), now);
+    append_line(path, &history, now)
+}
+
+/// Print how `now` differs from the earlier comparable run, if there is one.
+fn print_change_since(before: Option<&Record>, now: &Record) {
+    let Some(b) = before else {
+        println!("history: no earlier run to compare with");
+        return;
+    };
+    println!("history: since {} ({}):", b.commit, b.version);
+    println!("{}", change("prefill", b.prefill_ms, now.prefill_ms));
+    println!(
+        "{}",
+        change("second prefill", b.second_prefill_ms, now.second_prefill_ms)
+    );
+    if let (Some(x), Some(y)) = (b.decode_ms_median, now.decode_ms_median) {
+        println!("{}", change("decode median", x, y));
     }
+}
+
+/// Append `now` as one JSON line, first ending a last line that was cut short.
+fn append_line(path: &Path, history: &str, now: &Record) -> std::io::Result<()> {
     let mut file = std::fs::OpenOptions::new()
         .create(true)
         .append(true)
@@ -194,6 +203,41 @@ fn report_device() {
     );
 }
 
+/// An empty KV cache for `capacity` positions on the model's device.
+fn kv_cache(
+    loaded: &lightbulb::model_fuel::loader_gguf_qwen3::LoadedQuantizedQwen3,
+    capacity: usize,
+) -> KvCache {
+    let c = &loaded.config;
+    KvCache::with_capacity(
+        c.num_hidden_layers,
+        c.num_key_value_heads,
+        c.head_dim,
+        capacity,
+        fuel::DType::F32,
+        &loaded.device,
+    )
+    .expect("kv cache")
+}
+
+/// Prefill `ids` again on a fresh cache in the same context and return how long it took.
+fn time_second_prefill(
+    loaded: &lightbulb::model_fuel::loader_gguf_qwen3::LoadedQuantizedQwen3,
+    ids: &[u32],
+    ctx: &mut InferenceContext,
+) -> std::time::Duration {
+    let mut cache = kv_cache(loaded, ids.len() + 2);
+    let mut session = None;
+    let t = Instant::now();
+    loaded
+        .model
+        .forward_with_kv_context_persistent(ids, &mut cache, ctx, &mut session)
+        .expect("second prefill");
+    let took = t.elapsed();
+    println!("second prefill {} tokens: {:?}", ids.len(), took);
+    took
+}
+
 /// Time one prefill and each decode step through the persistent forward.
 fn time_prefill_and_steps(
     loaded: &lightbulb::model_fuel::loader_gguf_qwen3::LoadedQuantizedQwen3,
@@ -206,18 +250,8 @@ fn time_prefill_and_steps(
         .get_ids()
         .to_vec();
     let steps = env("LB_STEPS", 6);
-    let c = &loaded.config;
-    let device = loaded.device.clone();
-    let mut cache = KvCache::with_capacity(
-        c.num_hidden_layers,
-        c.num_key_value_heads,
-        c.head_dim,
-        ids.len() + steps + 2,
-        fuel::DType::F32,
-        &device,
-    )
-    .expect("kv cache");
-    let mut ctx = InferenceContext::new(device.clone());
+    let mut cache = kv_cache(loaded, ids.len() + steps + 2);
+    let mut ctx = InferenceContext::new(loaded.device.clone());
     let mut session = None;
 
     let t = Instant::now();
@@ -227,28 +261,9 @@ fn time_prefill_and_steps(
         .expect("prefill");
     let prefill = t.elapsed();
     println!("prefill {} tokens: {:?}", ids.len(), prefill);
-    let second_prefill;
-    {
-        // Same prompt again on an empty cache, same context: what is left after
-        // one-time costs (weight upload, planning) is the per-token cost.
-        let mut cache = KvCache::with_capacity(
-            c.num_hidden_layers,
-            c.num_key_value_heads,
-            c.head_dim,
-            ids.len() + 2,
-            fuel::DType::F32,
-            &device,
-        )
-        .expect("second kv cache");
-        let mut session = None;
-        let t = Instant::now();
-        loaded
-            .model
-            .forward_with_kv_context_persistent(&ids, &mut cache, &mut ctx, &mut session)
-            .expect("second prefill");
-        second_prefill = t.elapsed();
-        println!("second prefill {} tokens: {:?}", ids.len(), second_prefill);
-    }
+    // Same prompt again on an empty cache, same context: what is left after
+    // one-time costs (weight upload, planning) is the per-token cost.
+    let second_prefill = time_second_prefill(loaded, &ids, &mut ctx);
     let mut decode_ms = Vec::with_capacity(steps);
     for i in 0..steps {
         let next = lightbulb::model_fuel::generate::argmax(&logits);
