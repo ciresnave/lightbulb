@@ -12,17 +12,28 @@ os.makedirs(outdir, exist_ok=True)
 r = GGUFReader(src)
 arch = bytes(r.fields['general.architecture'].parts[-1]).decode()
 tensors = list(r.tensors); n = len(tensors); half = n // 2
+def array_value(f):
+    if f.types[-1] == GGUFValueType.STRING:
+        return [bytes(f.parts[j]).decode() for j in f.data]
+    return [f.parts[j].tolist()[0] for j in f.data]
+
+
+def add_field(w, k, f):
+    t = f.types[0]
+    if t == GGUFValueType.ARRAY:
+        w.add_array(k, array_value(f))
+    elif t == GGUFValueType.STRING:
+        w.add_string(k, bytes(f.parts[-1]).decode())
+    else:
+        w.add_key_value(k, f.parts[-1][0].item(), t)
+
+
 def copy_kv(w):
     for k, f in r.fields.items():
-        if k.startswith('GGUF.') or k == 'general.architecture': continue
-        t = f.types[0]
-        if t == GGUFValueType.ARRAY:
-            if f.types[-1] == GGUFValueType.STRING:
-                w.add_array(k, [bytes(f.parts[j]).decode() for j in f.data])
-            else:
-                w.add_array(k, [f.parts[j].tolist()[0] for j in f.data])
-        elif t == GGUFValueType.STRING: w.add_string(k, bytes(f.parts[-1]).decode())
-        else: w.add_key_value(k, f.parts[-1][0].item(), t)
+        if not (k.startswith('GGUF.') or k == 'general.architecture'):
+            add_field(w, k, f)
+
+
 for i, g in enumerate([tensors[:half], tensors[half:]], 1):
     p = os.path.join(outdir, f"model-{i:05d}-of-00002.gguf")
     w = GGUFWriter(p, arch)
