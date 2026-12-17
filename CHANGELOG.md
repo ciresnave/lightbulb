@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.47.1 — CI
+
+The `deny` job runs cargo-deny from the checksummed release binary of CodeRipper's composite action (cargo-deny 0.20.2, SHA-256 checked, no Docker Hub pull, which throttles) instead of the EmbarkStudios Docker image. The job name, the checks and `deny.toml` are unchanged.
+
+— lane: coderipper
+
 ## 0.47.0 — **BREAKING**: the `lightbulb_result` response field is removed; CI compiles the `vulkan` feature; a local benchmark history for `decode_step_bench`
 
 **BREAKING:** a chat completion no longer carries the top-level `lightbulb_result` field (`ChatCompletionResponse::lightbulb_result`
