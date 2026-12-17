@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.47.3 — CI
+
+The `deny` job's cargo-deny action is repinned to the fix that restores the Docker action's `--all-features` default (coderipper 0.52.7); the job name, the checks and `deny.toml` are unchanged.
+
 ## 0.47.2 — Cargo.lock refresh, sharded GGUF checked end to end, blocker text re-checked against Fuel 0.95.2
 
 **Dependencies.** `Cargo.lock` refreshed within the existing requirements (58 crates, none a requirement change); `docs/THIRD_PARTY_LICENSES.tsv` regenerated with CI's command (677 to 673 rows). `cargo test --locked --lib`: 1024 passed, 7 ignored.
