@@ -50,7 +50,7 @@
 //! ```text
 //! nsys profile --trace=cuda --stats=true -o paged \
 //!   cargo test --release --features fuel-cuda --test gpu_paged_vs_contiguous \
-//!   -- --ignored --nocapture
+//!   -- --nocapture
 //! ```
 //!
 //! with `LB_ARM=paged` / `LB_ARM=contiguous` selecting a single arm so transfer
@@ -569,7 +569,7 @@
 //! ```text
 //! $env:LB_PLAN='once'; $env:LB_CAPTURE='off'; $env:LB_BATCH='4'
 //! pwsh C:\Projects\fuel-crash-vmm\scripts\gpu-run.ps1 -Project lightbulb -- \
-//!   cargo test --release --features fuel-cuda --test gpu_paged_vs_contiguous -- --ignored --nocapture
+//!   cargo test --release --features fuel-cuda --test gpu_paged_vs_contiguous -- --nocapture
 //! ```
 
 #![cfg(feature = "fuel-cuda")]
@@ -1202,9 +1202,15 @@ fn summarise(label: &str, cfg: &str, w: &Windows) {
     );
 }
 
-#[test]
-#[ignore = "needs a CUDA device and the TinyLlama checkpoint"]
-fn gpu_paged_vs_contiguous_per_token() {
+/// The harness body. Every mode is an argument, so a caller names its arm: `plan`, `arm` (`"paged"`,
+/// `"paged_sched"`, `"contiguous"` or `""` for both) and `capture` (`None` reads `LB_CAPTURE`, which has no default).
+fn run_harness(
+    plan: PagedDecodePlan,
+    arm: &str,
+    capture_override: Option<bool>,
+    k: usize,
+    n_new: usize,
+) {
     // Deliberately NOT an early `return` on missing prerequisites: an early
     // return from a #[test] is a PASS, and a measurement harness that reports
     // success having measured nothing is the exact artifact this whole
@@ -1218,8 +1224,6 @@ fn gpu_paged_vs_contiguous_per_token() {
 
     let loaded = load_llama_f32_from_dir(&dir).expect("load the f32 checkpoint");
 
-    let k = batch_k();
-    let n_new = max_new();
     assert!(
         n_new >= 3,
         "LB_MAX_NEW must be >= 3 to leave a non-empty steady window"
@@ -1231,14 +1235,13 @@ fn gpu_paged_vs_contiguous_per_token() {
     // is actually known (the "contiguous" and "" arms) — an empty steady
     // window divides by zero and reports NaN instead of failing loudly,
     // which is exactly the defect class this harness exists to avoid.
-    let plan = plan_from_env();
-    // `LB_ARM` selects a single arm so `nsys` can attribute CUDA transfers to
-    // one code path. Unset runs both in one process off one load, which is the
+    // `arm` selects a single arm so `nsys` can attribute CUDA transfers to
+    // one code path. Empty runs both in one process off one load, which is the
     // right shape for the timing A/B but the wrong shape for transfer counting.
-    let arm = std::env::var("LB_ARM").unwrap_or_default();
+    let capture_of = |plan| capture_override.unwrap_or_else(|| capture_from_env(plan));
     eprintln!("CONFIG arm={arm:?} plan={plan:?} k={k} max_new={n_new}");
 
-    match arm.as_str() {
+    match arm {
         "paged" => {
             let w = run_paged(&loaded, &dev, k, n_new, plan).expect("paged arm");
             summarise(
@@ -1257,7 +1260,7 @@ fn gpu_paged_vs_contiguous_per_token() {
             );
         }
         "contiguous" => {
-            let capture = capture_from_env(plan);
+            let capture = capture_of(plan);
             assert!(
                 n_new >= 3 + capture as usize,
                 "LB_MAX_NEW must be >= {} when LB_CAPTURE=on (got {n_new}): the \
@@ -1274,7 +1277,7 @@ fn gpu_paged_vs_contiguous_per_token() {
             );
         }
         "" => {
-            let capture = capture_from_env(plan);
+            let capture = capture_of(plan);
             assert!(
                 n_new >= 3 + capture as usize,
                 "LB_MAX_NEW must be >= {} when LB_CAPTURE=on (got {n_new}): the \
@@ -1312,5 +1315,22 @@ fn gpu_paged_vs_contiguous_per_token() {
         other => panic!(
             "LB_ARM must be \"paged\", \"paged_sched\", \"contiguous\", or unset; got {other:?}"
         ),
+    }
+}
+
+/// Paged vs contiguous decode on the card, per token. Runs by default (no `#[ignore]`: CireSnave 2026-10-16, a test
+/// that can run on a self-hosted runner runs there) and names its own arm: PlanOnce, capture off, both arms, one
+/// sequence, `DEFAULT_MAX_NEW` tokens, printed on the `CONFIG` line. It fails, never skips, without a CUDA device or the
+/// TinyLlama snapshot (`tinyllama_dir`), so it needs that checkpoint on the machine.
+///
+/// Setting `LB_PLAN` switches to the env-driven harness for `nsys` and A/B work: then `LB_PLAN`, `LB_CAPTURE`,
+/// `LB_ARM`, `LB_BATCH` and `LB_MAX_NEW` are read exactly as before and an unset mode is still an error.
+#[test]
+fn gpu_paged_vs_contiguous_per_token() {
+    if std::env::var_os("LB_PLAN").is_some() {
+        let arm = std::env::var("LB_ARM").unwrap_or_default();
+        run_harness(plan_from_env(), &arm, None, batch_k(), max_new());
+    } else {
+        run_harness(PagedDecodePlan::PlanOnce, "", Some(false), 1, DEFAULT_MAX_NEW);
     }
 }
