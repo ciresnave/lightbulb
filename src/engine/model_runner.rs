@@ -403,7 +403,7 @@ impl Default for EngineOptions {
 /// it with `err.downcast_ref::<UnsupportedDtype>()`.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[error(
-    "dtype {requested:?} is not supported by the Fuel serving path, which runs f32      activations with f32 weights; accepted: \"f32\" (or unset). A BF16/F16-weight      path needs Fuel's F32-activation x BF16/F16-weight CPU matmul (fuel#489, 0.25.13+)      and is not wired; BF16/F16 activations are not supported at all"
+    "dtype {requested:?} is not supported by the Fuel serving path, which runs f32      activations with f32 weights; accepted: \"f32\" (or unset). BF16 weights are served by      starting the server with LIGHTBULB_SERVING_PRECISION=bf16 (SafeTensors directories only); a per-request dtype      is not wired, and F16 weights and BF16/F16 activations are not supported"
 )]
 pub struct UnsupportedDtype {
     /// The string the caller passed, verbatim.
