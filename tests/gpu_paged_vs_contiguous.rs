@@ -1331,6 +1331,12 @@ fn gpu_paged_vs_contiguous_per_token() {
         let arm = std::env::var("LB_ARM").unwrap_or_default();
         run_harness(plan_from_env(), &arm, None, batch_k(), max_new());
     } else {
-        run_harness(PagedDecodePlan::PlanOnce, "", Some(false), 1, DEFAULT_MAX_NEW);
+        run_harness(
+            PagedDecodePlan::PlanOnce,
+            "",
+            Some(false),
+            1,
+            DEFAULT_MAX_NEW,
+        );
     }
 }
