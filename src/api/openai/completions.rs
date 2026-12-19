@@ -540,7 +540,23 @@ mod tests {
                 };
                 if let ResponseMode::Complete(resp) = job.response_mode {
                     let _ = resp.send(Ok(CompletionResult {
-                        prompt_logprobs: Vec::new(),
+                        // Two scored prompt tokens, but only for a job that asked (as the real runner does).
+                        prompt_logprobs: if job.extras.prompt_logprobs {
+                            vec![
+                                crate::engine::model_runner::PromptTokenLogprob {
+                                    token: "Say".to_string(),
+                                    text_len: 3,
+                                    logprob: None,
+                                },
+                                crate::engine::model_runner::PromptTokenLogprob {
+                                    token: " hi".to_string(),
+                                    text_len: 3,
+                                    logprob: Some(-2.0),
+                                },
+                            ]
+                        } else {
+                            Vec::new()
+                        },
                         text: "Hello".to_string(),
                         prompt_tokens: 1,
                         completion_tokens: 2,
@@ -655,6 +671,54 @@ mod tests {
     /// `logprobs: N` reaches the job as the alternatives count and comes back in the completions shape
     /// (parallel arrays, `top_logprobs` as token -> logprob maps, `text_offset` into the generated text); a stop
     /// sequence cuts the entries with the text; a request that did not ask gets `null`.
+    /// `echo` with `logprobs` asks the runner to score the prompt and returns the prompt's tokens first (the first
+    /// one `null`), with offsets running on into the generated text; the controls, `echo` alone and `logprobs`
+    /// alone, ask for no prompt scores and get none.
+    #[tokio::test]
+    async fn echo_with_logprobs_returns_the_prompt_scores_first() {
+        let (tx, runner) = logprob_runner();
+        let state = state_with_runner(Some(tx));
+        let priority = crate::engine::Priority::Normal;
+
+        let r = create_completion(
+            state.clone(),
+            ask_completion(serde_json::json!({"logprobs": 1, "echo": true})),
+            priority,
+        )
+        .await
+        .unwrap();
+        let lp = serde_json::to_value(&r.choices[0].logprobs).unwrap();
+        assert_eq!(lp["tokens"], serde_json::json!(["Say", " hi", "Hel", "lo"]));
+        assert_eq!(
+            lp["token_logprobs"],
+            serde_json::json!([null, -2.0, -0.5, -0.25])
+        );
+        assert_eq!(lp["text_offset"], serde_json::json!([0, 3, 6, 9]));
+        assert_eq!(lp["top_logprobs"][0], serde_json::Value::Null);
+        assert_eq!(lp["top_logprobs"][3]["lo"], serde_json::json!(-0.25));
+
+        for extra in [
+            serde_json::json!({"logprobs": 1}),
+            serde_json::json!({"echo": true}),
+        ] {
+            let r = create_completion(state.clone(), ask_completion(extra.clone()), priority)
+                .await
+                .unwrap();
+            let lp = serde_json::to_value(&r.choices[0].logprobs).unwrap();
+            if extra.get("logprobs").is_some() {
+                assert_eq!(
+                    lp["tokens"],
+                    serde_json::json!(["Hel", "lo"]),
+                    "no prompt entries"
+                );
+            } else {
+                assert!(lp.is_null(), "echo alone returns no logprobs");
+            }
+        }
+        drop(state);
+        let _ = runner.join();
+    }
+
     #[tokio::test]
     async fn completions_logprobs_round_trip() {
         let (tx, runner) = logprob_runner();
