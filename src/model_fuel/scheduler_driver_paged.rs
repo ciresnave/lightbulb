@@ -154,6 +154,8 @@ impl<'m, M: PagedDecodeModel> FuelPagedSchedulerDriver<'m, M> {
             min_p: extras.min_p,
             repetition_penalty: extras.repetition_penalty,
             logprobs: extras.logprobs,
+            // Fuel 0.101 applies a `logit_bias`; lightbulb still refuses one at the API (A5), so none reaches here.
+            logit_bias: Vec::new(),
             seed: seed.unwrap_or(counter),
         }
     }
