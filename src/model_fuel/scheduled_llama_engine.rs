@@ -684,6 +684,15 @@ impl<'m> SchedulerDriver for ServingDriver<'m> {
         out
     }
 
+    fn take_prompt_logprobs(&mut self, id: Self::Id) -> Option<Vec<Option<f32>>> {
+        match &mut self.inner {
+            ServingDriverInner::F32(d) => d.take_prompt_logprobs(id),
+            ServingDriverInner::QuantizedGguf(d) => d.take_prompt_logprobs(id),
+            ServingDriverInner::QuantizedGgufQwen3(d) => d.take_prompt_logprobs(id),
+            ServingDriverInner::QuantizedGgufLaguna(d) => d.take_prompt_logprobs(id),
+        }
+    }
+
     fn take_step_logprobs(&mut self) -> Vec<(Self::Id, RawLogprob)> {
         match &mut self.inner {
             ServingDriverInner::F32(d) => d.take_step_logprobs(),

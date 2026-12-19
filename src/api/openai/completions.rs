@@ -77,7 +77,8 @@ pub struct CompletionRequest {
     pub echo: bool,
 
     /// OpenAI `logprobs`: how many alternatives to return with each generated token's log-probability (`0`: the
-    /// chosen token only), `0..=20`. Not combinable with `echo` (400).
+    /// chosen token only), `0..=20`. With `echo` the prompt's own tokens are scored too (the first, and any whose KV was reused from a
+    /// shared prefix, as `null`); a prompt token has no alternatives, so its `top_logprobs` entry is `null`.
     #[serde(default)]
     pub logprobs: Option<u32>,
 }
@@ -261,16 +262,10 @@ fn reject_unsupported(request: &CompletionRequest) -> Option<Response> {
     })
 }
 
-/// 400 text for a `logprobs` this server cannot honour: out of range, or with `echo` (the prompt's own
-/// logprobs are not computed).
+/// 400 text for a `logprobs` this server cannot honour (out of range). `echo` with `logprobs` is allowed: the
+/// prompt's tokens are scored during the prefill.
 fn validate_completion_logprobs(request: &CompletionRequest) -> Result<(), String> {
-    let wanted = crate::api::openai::logprobs::validate_completions(request.logprobs)?;
-    if wanted.is_some() && request.echo {
-        return Err(
-            "`logprobs` cannot be combined with `echo`: prompt-token logprobs are not computed"
-                .to_string(),
-        );
-    }
+    crate::api::openai::logprobs::validate_completions(request.logprobs)?;
     Ok(())
 }
 
@@ -355,6 +350,7 @@ async fn create_completion(
                 seed: request.seed.map(|s| (s as u64).wrapping_add(i as u64)),
                 extras: crate::engine::model_runner::SamplingExtras {
                     logprobs: wanted_logprobs,
+                    prompt_logprobs: request.echo && request.logprobs.is_some(),
                     ..crate::api::openai::chat::sampling_extras(
                         request.top_p,
                         request.presence_penalty,
@@ -401,10 +397,15 @@ async fn create_completion(
     // continuous text. The placeholder's blank line was an artifact of the
     // prompt and the placeholder being unrelated strings.
     let logprobs = request.logprobs.map(|_| {
-        crate::api::openai::logprobs::completions_json(crate::api::openai::logprobs::within_text(
-            &result.logprobs,
-            &generated,
-        ))
+        let generated_lps = crate::api::openai::logprobs::within_text(&result.logprobs, &generated);
+        if request.echo {
+            crate::api::openai::logprobs::completions_json_echo(
+                &result.prompt_logprobs,
+                generated_lps,
+            )
+        } else {
+            crate::api::openai::logprobs::completions_json(generated_lps)
+        }
     });
     let completion_text = if request.echo {
         format!("{}{}", prompt_text, generated)
@@ -504,6 +505,7 @@ mod tests {
             while let Ok(job) = rx.recv() {
                 if let ResponseMode::Complete(resp) = job.response_mode {
                     let _ = resp.send(Ok(CompletionResult {
+                        prompt_logprobs: Vec::new(),
                         text: text.clone(),
                         prompt_tokens: 1,
                         completion_tokens: 1,
@@ -538,6 +540,7 @@ mod tests {
                 };
                 if let ResponseMode::Complete(resp) = job.response_mode {
                     let _ = resp.send(Ok(CompletionResult {
+                        prompt_logprobs: Vec::new(),
                         text: "Hello".to_string(),
                         prompt_tokens: 1,
                         completion_tokens: 2,
@@ -578,6 +581,7 @@ mod tests {
                 let text = format!("c{i}");
                 if let ResponseMode::Complete(resp) = job.response_mode {
                     let _ = resp.send(Ok(CompletionResult {
+                        prompt_logprobs: Vec::new(),
                         text: text.clone(),
                         prompt_tokens: 1,
                         completion_tokens: 2,
@@ -698,13 +702,17 @@ mod tests {
         assert_eq!(runner.join().unwrap(), [Some(1), Some(0), None]);
     }
 
-    /// `echo` with `logprobs` and an out-of-range count are a 400; an in-range count is not (the control).
+    /// An out-of-range `logprobs` count is a 400; an in-range count, with or without `echo`, is not (the controls).
     #[test]
     fn completions_logprobs_refusals() {
-        for (why, extra) in [
-            ("echo", serde_json::json!({"logprobs": 1, "echo": true})),
-            ("out of range", serde_json::json!({"logprobs": 21})),
-        ] {
+        assert!(
+            reject_unsupported(&ask_completion(
+                serde_json::json!({"logprobs": 1, "echo": true})
+            ))
+            .is_none(),
+            "echo with logprobs scores the prompt now"
+        );
+        for (why, extra) in [("out of range", serde_json::json!({"logprobs": 21}))] {
             assert!(
                 reject_unsupported(&ask_completion(extra)).is_some(),
                 "{why} must be a 400"
@@ -780,6 +788,7 @@ mod tests {
                 seen.push(job.extras);
                 if let ResponseMode::Complete(resp) = job.response_mode {
                     let _ = resp.send(Ok(CompletionResult {
+                        prompt_logprobs: Vec::new(),
                         text: "ok".to_string(),
                         prompt_tokens: 1,
                         completion_tokens: 1,
@@ -875,6 +884,7 @@ mod tests {
                     seen.push(job.seed);
                     if let ResponseMode::Complete(resp) = job.response_mode {
                         let _ = resp.send(Ok(CompletionResult {
+                            prompt_logprobs: Vec::new(),
                             text: "ok".to_string(),
                             prompt_tokens: 1,
                             completion_tokens: 1,

@@ -238,7 +238,23 @@ impl<'m, M: PagedDecodeModel> FuelPagedSchedulerDriver<'m, M> {
             self.scheduler
                 .add_session_sharing_prefix_with_params(prefix, prompt, params, eos, max_new)
         };
-        admitted.map_err(|e| AdmitError::Rejected(e.to_string()))
+        self.capture_if_asked(admitted, extras)
+    }
+
+    /// Opt a just-admitted session into prompt scoring when its request asked (before its first step, as Fuel
+    /// requires); pass an admission error through.
+    fn capture_if_asked(
+        &mut self,
+        admitted: fuel::Result<SessionId>,
+        extras: SamplingExtras,
+    ) -> Result<SessionId, AdmitError> {
+        let id = admitted.map_err(|e| AdmitError::Rejected(e.to_string()))?;
+        if extras.prompt_logprobs {
+            self.scheduler
+                .capture_prompt_logprobs(id)
+                .map_err(|e| AdmitError::Rejected(e.to_string()))?;
+        }
+        Ok(id)
     }
 }
 
@@ -265,7 +281,11 @@ impl<'m, M: PagedDecodeModel> SchedulerDriver for FuelPagedSchedulerDriver<'m, M
             self.scheduler
                 .add_session_with_params(prompt, params, eos, max_new)
         };
-        admitted.map_err(|e| AdmitError::Rejected(e.to_string()))
+        self.capture_if_asked(admitted, extras)
+    }
+
+    fn take_prompt_logprobs(&mut self, id: SessionId) -> Option<Vec<Option<f32>>> {
+        self.scheduler.take_prompt_logprobs(id)
     }
 
     fn step(&mut self) -> Result<Vec<(SessionId, u32)>, String> {
@@ -609,6 +629,74 @@ mod tests {
                     "a session that did not ask records none"
                 );
             }
+        }
+    }
+
+    /// `SamplingExtras::prompt_logprobs` scores each prompt token given the ones before it: `n` entries for an
+    /// `n`-token prompt, entry 0 `None`, the rest finite and not positive; a session that did not ask gets
+    /// nothing. Each entry also equals the logprob a SEPARATE session reports for that token at the end of the
+    /// shorter prompt (greedy, every token listed: the vocabulary is 16), so the numbers come from the model and
+    /// not from the plumbing.
+    #[test]
+    fn prompt_logprobs_score_each_prompt_token_given_the_ones_before_it() {
+        let model = tiny_model(1);
+        let mut d = driver(&model, generous_budget(), None);
+        let ask = SamplingExtras {
+            prompt_logprobs: true,
+            ..SamplingExtras::default()
+        };
+        let with = d.try_admit(&[1, 2, 3], 2, 0.0, None, ask).unwrap();
+        let without = d
+            .try_admit(&[1, 2, 3], 2, 0.0, None, SamplingExtras::default())
+            .unwrap();
+        d.step().expect("healthy sessions");
+        let scores = d
+            .take_prompt_logprobs(with)
+            .expect("the asking session has scores");
+        assert!(
+            d.take_prompt_logprobs(without).is_none(),
+            "a session that did not ask has none"
+        );
+        assert_eq!(scores.len(), 3, "one entry per prompt token");
+        assert_eq!(scores[0], None, "nothing precedes the first token");
+        assert!(
+            scores[1..]
+                .iter()
+                .all(|s| s.is_some_and(|p| p.is_finite() && p <= 0.0)),
+            "{scores:?}"
+        );
+
+        // The reference: the logprob of token `next` after `prefix`, from a session that generates one token.
+        let reference = |prefix: &[u32], next: u32| -> f32 {
+            let mut r = driver(&model, generous_budget(), None);
+            let all = SamplingExtras {
+                logprobs: Some(16),
+                ..SamplingExtras::default()
+            };
+            let id = r.try_admit(prefix, 1, 0.0, None, all).unwrap();
+            r.step().expect("healthy session");
+            let (_, kept) = r
+                .reap_finished()
+                .into_iter()
+                .find_map(|(i, o)| match o {
+                    FinishOutcome::Completed { logprobs, .. } if i == id => Some((i, logprobs)),
+                    _ => None,
+                })
+                .expect("the reference completes");
+            kept[0]
+                .top
+                .iter()
+                .find(|(t, _)| *t == next)
+                .expect("every token is listed")
+                .1
+        };
+        for (i, next) in [(1usize, 2u32), (2, 3)] {
+            let want = reference(&[1, 2, 3][..i], next);
+            let got = scores[i].unwrap();
+            assert!(
+                (got - want).abs() < 1e-4,
+                "token {i}: scored {got}, reference {want}"
+            );
         }
     }
 

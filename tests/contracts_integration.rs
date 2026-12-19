@@ -30,6 +30,7 @@ use lightbulb::engine::model_runner::{CompletionResult, FinishReason};
 /// is covered by the unit tests in `src/contracts/executor.rs`.
 fn canned(text: impl Into<String>) -> CompletionResult {
     CompletionResult {
+        prompt_logprobs: Vec::new(),
         text: text.into(),
         prompt_tokens: 0,
         completion_tokens: 0,

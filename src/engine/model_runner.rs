@@ -51,6 +51,22 @@ pub struct CompletionResult {
     pub finish_reason: FinishReason,
     /// One entry per generated token when the request asked for `logprobs`, else empty.
     pub logprobs: Vec<TokenLogprob>,
+    /// One entry per prompt token when the request asked for them (`SamplingExtras::prompt_logprobs`), else empty.
+    pub prompt_logprobs: Vec<PromptTokenLogprob>,
+}
+
+/// One prompt token's log-probability given the tokens before it. Fuel scores only the prompt's own token, so there
+/// is no list of alternatives.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PromptTokenLogprob {
+    /// The token, decoded on its own (a special token such as BOS shows as its text).
+    pub token: String,
+    /// Bytes this token adds to the prompt text with special tokens skipped (`0` for BOS and for a token that only
+    /// begins a multi-byte character).
+    pub text_len: usize,
+    /// `None` for the first token (nothing precedes it) and for a token whose KV was reused from another session's
+    /// prefix, which was never scored here.
+    pub logprob: Option<f32>,
 }
 
 /// One generated token's log-probability under the model's own distribution (before temperature, filters and
@@ -147,6 +163,9 @@ pub struct SamplingExtras {
     pub repetition_penalty: f32,
     /// Record each generated token's logprob and its `n` best alternatives (`Some(0)`: the chosen token only).
     pub logprobs: Option<usize>,
+    /// Also score every prompt token (OpenAI completions `echo` with `logprobs`): the result carries one
+    /// `PromptTokenLogprob` per prompt token. Fuel computes it during the prefill.
+    pub prompt_logprobs: bool,
 }
 
 impl Default for SamplingExtras {
@@ -159,6 +178,7 @@ impl Default for SamplingExtras {
             min_p: None,
             repetition_penalty: 1.0,
             logprobs: None,
+            prompt_logprobs: false,
         }
     }
 }
