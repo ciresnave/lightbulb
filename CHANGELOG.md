@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.47.5 — Fuel 0.101.0; echo + logprobs scores the prompt
+
+The Fuel pin moves from 0.95.2 to 0.101.0 (all 12 `fuel*` entries), with a full `cargo update`. Fuel 0.101.0 adds a `logit_bias` field on `SamplingParams` (lightbulb sends none and still refuses one at the API) and `capture_prompt_logprobs` / `take_prompt_logprobs`.
+
+`/v1/completions` with `echo: true` and `logprobs: N` used to be a 400; it now scores every prompt token (C4, the input to a perplexity measurement). The response lists the prompt tokens first, then the generated ones; the first token and any token whose KV was reused from a shared prefix have a `null` logprob, and a prompt token has no alternatives (`top_logprobs` is `null` for it). `max_tokens` must still be at least 1. Verified: `cargo test --lib` passes (1028, 7 ignored); a tiny-model test checks each prompt-token score against a separate session's logprob for the same token; no real checkpoint has been scored yet.
+
 ## 0.47.4 — Tests, docs
 
 The GPU tests pass in the default run: `nomic_gpu` serialises on a process-wide card lock, its memory-delta test moves to its own binary (`tests/nomic_gpu_served.rs`, helpers in `tests/nomic_support/mod.rs`), and `gpu_paged_vs_contiguous_per_token` loses `#[ignore]` and names its own arm (PlanOnce, capture off, both arms, one sequence) unless `LB_PLAN` is set. New `CLAUDE.md` carries the nvcc `-D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH` rule (board 682 D). ROADMAP: the C2 FlashAttention blocker is retracted (Fuel registers a CUDA decode arm, f16/bf16, `seq_q == 1`, read at Fuel 7c9d7d758, not run) and D5 is split into D5a-D5d. No `src/` change.
