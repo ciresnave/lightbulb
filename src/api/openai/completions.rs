@@ -776,12 +776,10 @@ mod tests {
             .is_none(),
             "echo with logprobs scores the prompt now"
         );
-        for (why, extra) in [("out of range", serde_json::json!({"logprobs": 21}))] {
-            assert!(
-                reject_unsupported(&ask_completion(extra)).is_some(),
-                "{why} must be a 400"
-            );
-        }
+        assert!(
+            reject_unsupported(&ask_completion(serde_json::json!({"logprobs": 21}))).is_some(),
+            "out of range must be a 400"
+        );
         assert!(reject_unsupported(&ask_completion(serde_json::json!({"logprobs": 20}))).is_none());
     }
 

@@ -307,11 +307,12 @@ pub(crate) fn run_scheduled_jobs<D: SchedulerDriver>(
                 // The prompt is fed once the session has produced a token, and a session that finishes on that
                 // token is reaped below, so this is the one moment to take its prompt scores.
                 for (id, _) in &advanced {
-                    if let Some(meta) = active.get_mut(id) {
-                        if meta.want_prompt && meta.prompt_lps.is_none() {
-                            meta.prompt_lps =
-                                Some(driver.take_prompt_logprobs(*id).unwrap_or_default());
-                        }
+                    if let Some(meta) = active.get_mut(id)
+                        && meta.want_prompt
+                        && meta.prompt_lps.is_none()
+                    {
+                        meta.prompt_lps =
+                            Some(driver.take_prompt_logprobs(*id).unwrap_or_default());
                     }
                 }
                 let mut fresh: HashMap<D::Id, VecDeque<RawLogprob>> = HashMap::new();
