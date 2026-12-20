@@ -131,6 +131,13 @@ pub(crate) trait SchedulerDriver {
         Vec::new()
     }
 
+    /// The per-prompt-token log-probabilities of session `id`, if it was admitted with
+    /// `SamplingExtras::prompt_logprobs`: one entry per prompt token, `None` where none was computed. Call it after
+    /// the session's first token (its prompt is fed by then). Default: none (a driver that scores no prompts).
+    fn take_prompt_logprobs(&mut self, _id: Self::Id) -> Option<Vec<Option<f32>>> {
+        None
+    }
+
     /// Whether `token` is an end-of-sequence token for this driver's model. The EOS ends its session and is
     /// generated, so [`step`](Self::step) returns it; it is a stop signal, not text, and a stream must not send it
     /// to the client (the final result already reports `stop`). Default: no token is an EOS.
@@ -183,6 +190,10 @@ pub(crate) fn run_scheduled_jobs<D: SchedulerDriver>(
     struct JobMeta {
         response_mode: ResponseMode,
         prompt_tokens: usize,
+        /// The request asked for prompt logprobs (`SamplingExtras::prompt_logprobs`).
+        want_prompt: bool,
+        /// Taken from the driver after the session's first token; `None` until then.
+        prompt_lps: Option<Vec<Option<f32>>>,
     }
 
     fn send_error(mode: ResponseMode, err: anyhow::Error) {
@@ -272,6 +283,8 @@ pub(crate) fn run_scheduled_jobs<D: SchedulerDriver>(
                         JobMeta {
                             response_mode: job.response_mode,
                             prompt_tokens: prompt_tokens.len(),
+                            want_prompt: job.extras.prompt_logprobs,
+                            prompt_lps: None,
                         },
                     );
                 }
@@ -291,6 +304,17 @@ pub(crate) fn run_scheduled_jobs<D: SchedulerDriver>(
 
         match driver.step() {
             Ok(advanced) => {
+                // The prompt is fed once the session has produced a token, and a session that finishes on that
+                // token is reaped below, so this is the one moment to take its prompt scores.
+                for (id, _) in &advanced {
+                    if let Some(meta) = active.get_mut(id)
+                        && meta.want_prompt
+                        && meta.prompt_lps.is_none()
+                    {
+                        meta.prompt_lps =
+                            Some(driver.take_prompt_logprobs(*id).unwrap_or_default());
+                    }
+                }
                 let mut fresh: HashMap<D::Id, VecDeque<RawLogprob>> = HashMap::new();
                 for (id, raw) in driver.take_step_logprobs() {
                     fresh.entry(id).or_default().push_back(raw);
@@ -334,6 +358,15 @@ pub(crate) fn run_scheduled_jobs<D: SchedulerDriver>(
                         StopReason::Budget => FinishReason::Length,
                     };
                     let completion_tokens = tokens.len().saturating_sub(meta.prompt_tokens);
+                    let prompt_logprobs = if meta.want_prompt {
+                        prompt_logprobs_with_text(
+                            meta.prompt_lps.as_deref().unwrap_or(&[]),
+                            &tokens[..meta.prompt_tokens.min(tokens.len())],
+                            &decode,
+                        )
+                    } else {
+                        Vec::new()
+                    };
                     match meta.response_mode {
                         ResponseMode::Complete(resp_tx) => {
                             let result = decode(&tokens[meta.prompt_tokens..], true).map(|text| {
@@ -342,6 +375,7 @@ pub(crate) fn run_scheduled_jobs<D: SchedulerDriver>(
                                     prompt_tokens: meta.prompt_tokens,
                                     completion_tokens,
                                     finish_reason,
+                                    prompt_logprobs,
                                     logprobs: logprobs_with_text(
                                         &logprobs,
                                         &tokens[meta.prompt_tokens..],
@@ -379,9 +413,19 @@ fn text_len_at(
     i: usize,
     decode: &impl Fn(&[u32], bool) -> anyhow::Result<String>,
 ) -> usize {
+    text_len_at_skipping(generated, i, decode, false)
+}
+
+/// [`text_len_at`] with the decoder told whether to skip special tokens (the prompt's BOS adds no text).
+fn text_len_at_skipping(
+    generated: &[u32],
+    i: usize,
+    decode: &impl Fn(&[u32], bool) -> anyhow::Result<String>,
+    skip_special: bool,
+) -> usize {
     let start = i.saturating_sub(TEXT_LEN_WINDOW);
     let settled = |end: usize| {
-        decode(&generated[start..end], false)
+        decode(&generated[start..end], skip_special)
             .map(|s| s.trim_end_matches('\u{FFFD}').len())
             .unwrap_or(0)
     };
@@ -422,6 +466,26 @@ fn send_stream_token(
 /// Attach token text to the driver's id-keyed logprobs. `generated` is the session's generated token ids, one per
 /// entry of `raw` (when `raw` is non-empty). A token that fails to decode on its own gets the empty string
 /// rather than failing the request.
+/// The prompt's per-token scores with each token's text and the bytes it adds to the prompt text (special tokens
+/// add none). `scores` shorter than `prompt` (or empty) leaves the rest `None`.
+fn prompt_logprobs_with_text(
+    scores: &[Option<f32>],
+    prompt: &[u32],
+    decode: &impl Fn(&[u32], bool) -> anyhow::Result<String>,
+) -> Vec<crate::engine::model_runner::PromptTokenLogprob> {
+    prompt
+        .iter()
+        .enumerate()
+        .map(
+            |(i, &tok)| crate::engine::model_runner::PromptTokenLogprob {
+                token: decode(&[tok], false).unwrap_or_default(),
+                text_len: text_len_at_skipping(prompt, i, decode, true),
+                logprob: scores.get(i).copied().flatten(),
+            },
+        )
+        .collect()
+}
+
 fn logprobs_with_text(
     raw: &[RawLogprob],
     generated: &[u32],
@@ -524,6 +588,8 @@ mod tests {
         plan: FakePlan,
         /// `Some(n)` when the job asked for logprobs with `n` alternatives.
         logprobs: Option<usize>,
+        /// The job asked for prompt logprobs.
+        scored_prompt: bool,
     }
 
     struct FakeDriver {
@@ -596,6 +662,7 @@ mod tests {
                     produced: 0,
                     plan,
                     logprobs: extras.logprobs,
+                    scored_prompt: extras.prompt_logprobs,
                 },
             );
             Ok(id)
@@ -603,6 +670,16 @@ mod tests {
 
         fn take_step_logprobs(&mut self) -> Vec<(u64, RawLogprob)> {
             std::mem::take(&mut self.fresh)
+        }
+
+        /// Entry 0 is `None`, entry `i` is `-i / 2`, as Fuel leaves the first token unscored.
+        fn take_prompt_logprobs(&mut self, id: u64) -> Option<Vec<Option<f32>>> {
+            let s = self.sessions.get(&id).filter(|s| s.scored_prompt)?;
+            Some(
+                (0..s.prompt_len)
+                    .map(|i| (i > 0).then(|| -(i as f32) / 2.0))
+                    .collect(),
+            )
         }
 
         fn step(&mut self) -> Result<Vec<(u64, u32)>, String> {
@@ -829,6 +906,48 @@ mod tests {
         assert!(
             plain.logprobs.is_empty(),
             "a job that did not ask records none"
+        );
+    }
+
+    /// A job that asked for prompt logprobs gets one entry per prompt token (the driver's scores, entry 0 `None`),
+    /// with each token's text and byte length; a job that did not ask gets none.
+    #[test]
+    fn prompt_logprobs_come_back_for_a_job_that_asked_and_not_for_one_that_did_not() {
+        let (tx, rx) = mpsc::channel();
+        let (asked, mut asked_rx) = complete_job("hello", 1);
+        let (plain, mut plain_rx) = complete_job("world", 1);
+        let extras = SamplingExtras {
+            prompt_logprobs: true,
+            ..SamplingExtras::default()
+        };
+        tx.send(InferenceJob { extras, ..asked }).unwrap();
+        tx.send(plain).unwrap();
+        drop(tx);
+
+        run_scheduled_jobs(
+            FakeDriver::new(4),
+            rx,
+            no_control(),
+            fake_encode,
+            fake_decode,
+        );
+
+        let asked = asked_rx.try_recv().unwrap().unwrap();
+        assert_eq!(
+            asked.prompt_logprobs.len(),
+            asked.prompt_tokens,
+            "one entry per prompt token"
+        );
+        assert_eq!(asked.prompt_logprobs[0].logprob, None);
+        let rest: Vec<Option<f32>> = asked.prompt_logprobs[1..]
+            .iter()
+            .map(|p| p.logprob)
+            .collect();
+        assert_eq!(rest, [Some(-0.5), Some(-1.0), Some(-1.5), Some(-2.0)]);
+        let plain = plain_rx.try_recv().unwrap().unwrap();
+        assert!(
+            plain.prompt_logprobs.is_empty(),
+            "a job that did not ask gets none"
         );
     }
 

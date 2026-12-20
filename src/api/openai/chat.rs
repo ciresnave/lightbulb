@@ -1329,6 +1329,7 @@ pub(crate) fn sampling_extras(
         min_p: extra.min_p.filter(|p| *p > 0.0),
         repetition_penalty: extra.repetition_penalty.unwrap_or(1.0),
         logprobs: None,
+        prompt_logprobs: false,
     }
 }
 
@@ -2282,6 +2283,7 @@ mod tests {
                 match job.response_mode {
                     ResponseMode::Complete(resp) => {
                         let _ = resp.send(Ok(CompletionResult {
+                            prompt_logprobs: Vec::new(),
                             text: UNPARSEABLE_REPLY.to_string(),
                             prompt_tokens: 1,
                             completion_tokens: 1,
@@ -2487,6 +2489,7 @@ mod tests {
                 std::thread::sleep(std::time::Duration::from_millis(150));
                 if let ResponseMode::Complete(resp) = job.response_mode {
                     let _ = resp.send(Ok(CompletionResult {
+                        prompt_logprobs: Vec::new(),
                         text: "not-a-valid-choice".to_string(),
                         prompt_tokens: 1,
                         completion_tokens: 1,
@@ -2628,6 +2631,7 @@ mod tests {
                 match job.response_mode {
                     ResponseMode::Complete(resp) => {
                         let _ = resp.send(Ok(CompletionResult {
+                            prompt_logprobs: Vec::new(),
                             text: "ok".to_string(),
                             prompt_tokens: 1,
                             completion_tokens: 1,
@@ -4370,6 +4374,7 @@ mod tests {
             while let Ok(job) = rx.recv() {
                 if let ResponseMode::Complete(resp) = job.response_mode {
                     let _ = resp.send(Ok(CompletionResult {
+                        prompt_logprobs: Vec::new(),
                         text: text.clone(),
                         prompt_tokens: 1,
                         completion_tokens: 1,
@@ -4446,6 +4451,7 @@ mod tests {
                 if let ResponseMode::Complete(resp) = job.response_mode {
                     delivered.push(
                         resp.send(Ok(CompletionResult {
+                            prompt_logprobs: Vec::new(),
                             text: "no json here".to_string(),
                             prompt_tokens: 1,
                             completion_tokens: 1,
@@ -4588,6 +4594,7 @@ mod tests {
                 prompts.push(job.prompt.clone());
                 if let ResponseMode::Complete(resp) = job.response_mode {
                     let _ = resp.send(Ok(CompletionResult {
+                        prompt_logprobs: Vec::new(),
                         text: text.clone(),
                         prompt_tokens: 1,
                         completion_tokens: 1,
@@ -4767,6 +4774,7 @@ mod tests {
                 match job.response_mode {
                     ResponseMode::Complete(resp) => {
                         let _ = resp.send(Ok(CompletionResult {
+                            prompt_logprobs: Vec::new(),
                             text: reply.to_string(),
                             prompt_tokens: 1,
                             completion_tokens: 1,
@@ -5404,6 +5412,7 @@ mod tests {
                         top: vec![(t.to_string(), lp), ("x".to_string(), lp - 1.0)],
                     };
                     let _ = resp.send(Ok(CompletionResult {
+                        prompt_logprobs: Vec::new(),
                         text: text.to_string(),
                         prompt_tokens: 1,
                         completion_tokens: 2,

@@ -263,6 +263,7 @@ mod tests {
         finish_reason: FinishReason,
     ) -> CompletionResult {
         CompletionResult {
+            prompt_logprobs: Vec::new(),
             text: text.to_string(),
             prompt_tokens,
             completion_tokens,

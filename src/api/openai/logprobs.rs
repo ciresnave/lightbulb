@@ -5,7 +5,7 @@
 //! penalties), one per generated token. A token's text is decoded on its own, so a token that is part of a
 //! multi-byte character shows the bytes the decoder could make of it.
 
-use crate::engine::model_runner::TokenLogprob;
+use crate::engine::model_runner::{PromptTokenLogprob, TokenLogprob};
 use serde_json::{Value, json};
 
 /// Largest number of alternatives per token this server accepts (OpenAI's chat limit).
@@ -93,6 +93,45 @@ pub(crate) fn completions_json(logprobs: &[TokenLogprob]) -> Value {
     })
 }
 
+/// Completions shape for `echo` + `logprobs`: the prompt's tokens first, then the generated ones, in the same
+/// parallel arrays. A prompt token with no score (the first, or one whose KV was reused) is `null`, and so is every
+/// prompt token's `top_logprobs` entry (Fuel scores only the token that was there). `text_offset` runs through the
+/// echoed text (prompt, then generated); a special token such as BOS adds no text, so it shares the next offset.
+pub(crate) fn completions_json_echo(
+    prompt: &[PromptTokenLogprob],
+    generated: &[TokenLogprob],
+) -> Value {
+    let mut offset = 0usize;
+    let mut offsets = Vec::with_capacity(prompt.len() + generated.len());
+    for p in prompt {
+        offsets.push(offset);
+        offset += p.text_len;
+    }
+    for g in generated {
+        offsets.push(offset);
+        offset += g.text_len;
+    }
+    let mut tokens: Vec<&str> = prompt.iter().map(|p| p.token.as_str()).collect();
+    tokens.extend(generated.iter().map(|g| g.token.as_str()));
+    let mut token_logprobs: Vec<Value> = prompt.iter().map(|p| json!(p.logprob)).collect();
+    token_logprobs.extend(generated.iter().map(|g| json!(g.logprob)));
+    let mut top: Vec<Value> = prompt.iter().map(|_| Value::Null).collect();
+    top.extend(generated.iter().map(|l| {
+        Value::Object(
+            l.top
+                .iter()
+                .map(|(t, p)| (t.clone(), json!(p)))
+                .collect::<serde_json::Map<_, _>>(),
+        )
+    }));
+    json!({
+        "tokens": tokens,
+        "token_logprobs": token_logprobs,
+        "top_logprobs": top,
+        "text_offset": offsets,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -104,6 +143,43 @@ mod tests {
             logprob,
             top: top.iter().map(|(t, p)| (t.to_string(), *p)).collect(),
         }
+    }
+
+    /// `echo` shape: prompt entries first (the unscored first token is `null`, and so is every prompt `top_logprobs`
+    /// entry), then the generated ones; offsets run through the echoed text and a zero-width token (BOS) shares
+    /// the next token's offset.
+    #[test]
+    fn echo_shape_puts_the_prompt_first_with_nulls_for_what_was_not_scored() {
+        let prompt = [
+            PromptTokenLogprob {
+                token: "<s>".into(),
+                text_len: 0,
+                logprob: None,
+            },
+            PromptTokenLogprob {
+                token: "Hi".into(),
+                text_len: 2,
+                logprob: Some(-1.5),
+            },
+            PromptTokenLogprob {
+                token: " you".into(),
+                text_len: 4,
+                logprob: Some(-0.25),
+            },
+        ];
+        let generated = [lp("!", -0.5, &[("!", -0.5), ("?", -2.0)])];
+        let v = completions_json_echo(&prompt, &generated);
+        assert_eq!(v["tokens"], json!(["<s>", "Hi", " you", "!"]));
+        assert_eq!(v["token_logprobs"], json!([null, -1.5, -0.25, -0.5]));
+        assert_eq!(v["text_offset"], json!([0, 0, 2, 6]));
+        assert_eq!(v["top_logprobs"][0], Value::Null);
+        assert_eq!(v["top_logprobs"][2], Value::Null);
+        assert_eq!(v["top_logprobs"][3], json!({"!": -0.5, "?": -2.0}));
+        // The control: without a prompt it is the plain shape.
+        assert_eq!(
+            completions_json_echo(&[], &generated),
+            completions_json(&generated)
+        );
     }
 
     #[test]
