@@ -632,6 +632,32 @@ mod tests {
         }
     }
 
+    /// The logprob of token `next` right after `prefix`, from a separate session that generates one token and lists
+    /// every token (the vocabulary is 16): the reference a prompt score is checked against.
+    fn reference_logprob(model: &LlamaModel, prefix: &[u32], next: u32) -> f32 {
+        let mut r = driver(model, generous_budget(), None);
+        let all = SamplingExtras {
+            logprobs: Some(16),
+            ..SamplingExtras::default()
+        };
+        let id = r.try_admit(prefix, 1, 0.0, None, all).unwrap();
+        r.step().expect("healthy session");
+        let kept = r
+            .reap_finished()
+            .into_iter()
+            .find_map(|(i, o)| match o {
+                FinishOutcome::Completed { logprobs, .. } if i == id => Some(logprobs),
+                _ => None,
+            })
+            .expect("the reference completes");
+        kept[0]
+            .top
+            .iter()
+            .find(|(t, _)| *t == next)
+            .expect("every token is listed")
+            .1
+    }
+
     /// `SamplingExtras::prompt_logprobs` scores each prompt token given the ones before it: `n` entries for an
     /// `n`-token prompt, entry 0 `None`, the rest finite and not positive; a session that did not ask gets
     /// nothing. Each entry also equals the logprob a SEPARATE session reports for that token at the end of the
@@ -666,32 +692,8 @@ mod tests {
             "{scores:?}"
         );
 
-        // The reference: the logprob of token `next` after `prefix`, from a session that generates one token.
-        let reference = |prefix: &[u32], next: u32| -> f32 {
-            let mut r = driver(&model, generous_budget(), None);
-            let all = SamplingExtras {
-                logprobs: Some(16),
-                ..SamplingExtras::default()
-            };
-            let id = r.try_admit(prefix, 1, 0.0, None, all).unwrap();
-            r.step().expect("healthy session");
-            let (_, kept) = r
-                .reap_finished()
-                .into_iter()
-                .find_map(|(i, o)| match o {
-                    FinishOutcome::Completed { logprobs, .. } if i == id => Some((i, logprobs)),
-                    _ => None,
-                })
-                .expect("the reference completes");
-            kept[0]
-                .top
-                .iter()
-                .find(|(t, _)| *t == next)
-                .expect("every token is listed")
-                .1
-        };
         for (i, next) in [(1usize, 2u32), (2, 3)] {
-            let want = reference(&[1, 2, 3][..i], next);
+            let want = reference_logprob(&model, &[1, 2, 3][..i], next);
             let got = scores[i].unwrap();
             assert!(
                 (got - want).abs() < 1e-4,
