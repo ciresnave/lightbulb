@@ -91,6 +91,9 @@ pub(crate) struct FuelPagedSchedulerDriver<'m, M: PagedDecodeModel> {
     /// instead of guessing `StopReason` from the (irrelevant — a failed
     /// session's `tokens` is just its untouched prompt) returned tokens.
     errored: HashMap<SessionId, String>,
+    /// The tokenizer's vocabulary size, when the caller set it: a `logit_bias` id at or past it is refused at
+    /// admission (see `set_vocab_limit`).
+    vocab_limit: Option<usize>,
 }
 
 impl<'m, M: PagedDecodeModel> FuelPagedSchedulerDriver<'m, M> {
@@ -114,7 +117,33 @@ impl<'m, M: PagedDecodeModel> FuelPagedSchedulerDriver<'m, M> {
             logprobs: HashMap::new(),
             fresh_logprobs: Vec::new(),
             errored: HashMap::new(),
+            vocab_limit: None,
         })
+    }
+
+    /// Refuse, at admission, a `logit_bias` naming a token id at or past `limit`. Fuel checks the vocabulary only
+    /// when it samples, which fails the session on its first step (after the response is committed); this turns
+    /// that into a rejection the API can answer with a 400. The model trait carries no vocabulary size, so the
+    /// caller passes the tokenizer's.
+    pub(crate) fn set_vocab_limit(&mut self, limit: usize) {
+        self.vocab_limit = Some(limit);
+    }
+
+    /// `Err` when `extras` biases a token the tokenizer does not have.
+    fn check_bias_ids(&self, extras: &SamplingExtras) -> Result<(), AdmitError> {
+        let Some(limit) = self.vocab_limit else {
+            return Ok(());
+        };
+        match extras
+            .logit_bias
+            .iter()
+            .find(|(id, _)| *id as usize >= limit)
+        {
+            Some((id, _)) => Err(AdmitError::Rejected(format!(
+                "`logit_bias` names token {id}, which is outside the vocabulary of {limit} tokens"
+            ))),
+            None => Ok(()),
+        }
     }
 
     /// The sampling strategy for one admission. A request-supplied `seed` is used as given; otherwise the
@@ -141,7 +170,7 @@ impl<'m, M: PagedDecodeModel> FuelPagedSchedulerDriver<'m, M> {
         &mut self,
         temperature: f64,
         seed: Option<u64>,
-        extras: SamplingExtras,
+        extras: &SamplingExtras,
     ) -> SamplingParams {
         let counter = self.next_seed;
         self.next_seed = self.next_seed.wrapping_add(1);
@@ -154,8 +183,9 @@ impl<'m, M: PagedDecodeModel> FuelPagedSchedulerDriver<'m, M> {
             min_p: extras.min_p,
             repetition_penalty: extras.repetition_penalty,
             logprobs: extras.logprobs,
-            // Fuel 0.101 applies a `logit_bias`; lightbulb still refuses one at the API (A5), so none reaches here.
-            logit_bias: Vec::new(),
+            // Fuel adds the bias before temperature and the top-k/top-p/min-p filters, and refuses an id outside
+            // the vocabulary at admission (reported as `AdmitError::Rejected`).
+            logit_bias: extras.logit_bias.clone(),
             seed: seed.unwrap_or(counter),
         }
     }
@@ -228,13 +258,14 @@ impl<'m, M: PagedDecodeModel> FuelPagedSchedulerDriver<'m, M> {
         seed: Option<u64>,
         extras: SamplingExtras,
     ) -> Result<SessionId, AdmitError> {
+        self.check_bias_ids(&extras)?;
         let eos = self.eos_ids.clone();
         let admitted = if extras.is_default() {
             let strategy = self.strategy_for(temperature, seed);
             self.scheduler
                 .add_session_sharing_prefix(prefix, prompt, strategy, eos, max_new)
         } else {
-            let params = self.params_for(temperature, seed, extras);
+            let params = self.params_for(temperature, seed, &extras);
             self.scheduler
                 .add_session_sharing_prefix_with_params(prefix, prompt, params, eos, max_new)
         };
@@ -272,12 +303,13 @@ impl<'m, M: PagedDecodeModel> SchedulerDriver for FuelPagedSchedulerDriver<'m, M
         // See this struct's doc comment: admission here is optimistic, so
         // every `Err` is a structural rejection (empty prompt / zero
         // budget / params Fuel refuses), never a capacity one.
+        self.check_bias_ids(&extras)?;
         let eos = self.eos_ids.clone();
         let admitted = if extras.is_default() {
             let strategy = self.strategy_for(temperature, seed);
             self.scheduler.add_session(prompt, strategy, eos, max_new)
         } else {
-            let params = self.params_for(temperature, seed, extras);
+            let params = self.params_for(temperature, seed, &extras);
             self.scheduler
                 .add_session_with_params(prompt, params, eos, max_new)
         };
@@ -789,7 +821,7 @@ mod tests {
         );
         for s in 1..9 {
             assert_eq!(
-                tokens_with(1.0, Some(s), narrow),
+                tokens_with(1.0, Some(s), narrow.clone()),
                 greedy,
                 "top_p=1e-6 must reduce seed {s} to the greedy tokens"
             );
@@ -832,6 +864,55 @@ mod tests {
         };
         assert!(matches!(
             d.try_admit(&[1, 2, 3], 4, 1.0, None, bad),
+            Err(AdmitError::Rejected(_))
+        ));
+    }
+
+    /// A `logit_bias` reaches Fuel: +100 on a token that greedy would not pick makes every step pick it, -100 on
+    /// the token greedy picks first removes it, and an id outside the 16-token vocabulary is a rejection at
+    /// admission (so the API can answer 400 before any output).
+    #[test]
+    fn logit_bias_steers_greedy_and_an_unknown_id_is_rejected() {
+        let plain = tokens_for(0.0, None);
+        let other = (plain[0] + 1) % 16;
+        let boosted = tokens_with(
+            0.0,
+            None,
+            SamplingExtras {
+                logit_bias: vec![(other, 100.0)],
+                ..SamplingExtras::default()
+            },
+        );
+        assert!(
+            boosted.iter().all(|t| *t == other),
+            "+100 on {other} must win every step: {boosted:?}"
+        );
+        assert_ne!(
+            plain, boosted,
+            "the control must differ from the biased run"
+        );
+        let banned = tokens_with(
+            0.0,
+            None,
+            SamplingExtras {
+                logit_bias: vec![(plain[0], -100.0)],
+                ..SamplingExtras::default()
+            },
+        );
+        assert_ne!(
+            banned[0], plain[0],
+            "-100 must remove the token greedy picked"
+        );
+
+        let model = tiny_model(1);
+        let mut d = driver(&model, generous_budget(), None);
+        d.set_vocab_limit(16);
+        let outside = SamplingExtras {
+            logit_bias: vec![(16, 1.0)],
+            ..SamplingExtras::default()
+        };
+        assert!(matches!(
+            d.try_admit(&[1, 2, 3], 4, 0.0, None, outside),
             Err(AdmitError::Rejected(_))
         ));
     }

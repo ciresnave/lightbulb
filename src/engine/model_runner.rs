@@ -146,8 +146,8 @@ pub enum ResponseMode {
 
 /// Per-request sampling controls beyond `temperature` and `seed` (OpenAI `top_p`, `presence_penalty`,
 /// `frequency_penalty`). `Default` is "none of them": the plain temperature/greedy path, byte-for-byte what a
-/// request without these fields always got. `logit_bias` has no Fuel type and stays unsupported.
-#[derive(Debug, Clone, Copy, PartialEq)]
+/// request without these fields always got. It owns the `logit_bias` list, so it is `Clone` and not `Copy`.
+#[derive(Debug, Clone, PartialEq)]
 pub struct SamplingExtras {
     /// Nucleus mass in `(0, 1]`; `None` (or 1.0, normalised by the API layer) keeps the whole distribution.
     pub top_p: Option<f32>,
@@ -166,6 +166,9 @@ pub struct SamplingExtras {
     /// Also score every prompt token (OpenAI completions `echo` with `logprobs`): the result carries one
     /// `PromptTokenLogprob` per prompt token. Fuel computes it during the prefill.
     pub prompt_logprobs: bool,
+    /// OpenAI `logit_bias`: `(token id, bias)` pairs added to those tokens' logits before sampling. The API layer
+    /// has checked the range `[-100, 100]`; the serving driver refuses an id outside the vocabulary at admission.
+    pub logit_bias: Vec<(u32, f32)>,
 }
 
 impl Default for SamplingExtras {
@@ -179,6 +182,7 @@ impl Default for SamplingExtras {
             repetition_penalty: 1.0,
             logprobs: None,
             prompt_logprobs: false,
+            logit_bias: Vec::new(),
         }
     }
 }
@@ -189,6 +193,19 @@ impl SamplingExtras {
         *self == Self::default()
     }
 }
+
+/// The scheduler refused a request that can never be admitted (a `logit_bias` id outside the vocabulary, an empty
+/// prompt, a zero budget). The API answers 400 on the non-streaming paths; a stream has already sent its headers.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AdmissionRejected(pub String);
+
+impl std::fmt::Display for AdmissionRejected {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for AdmissionRejected {}
 
 /// Job submitted to the model runner thread
 pub struct InferenceJob {
