@@ -342,18 +342,19 @@ impl<'m> ServingDriver<'m> {
         let Some(prefix) = self.prefix_for(hit.donor, blocks) else {
             return self.plain_admit(prompt, max_new, temperature, seed, extras);
         };
+        let offered = extras.clone();
         let shared = match &mut self.inner {
             ServingDriverInner::F32(d) => {
-                d.try_admit_sharing_prefix(prefix, prompt, max_new, temperature, seed, extras)
+                d.try_admit_sharing_prefix(prefix, prompt, max_new, temperature, seed, offered)
             }
             ServingDriverInner::QuantizedGguf(d) => {
-                d.try_admit_sharing_prefix(prefix, prompt, max_new, temperature, seed, extras)
+                d.try_admit_sharing_prefix(prefix, prompt, max_new, temperature, seed, offered)
             }
             ServingDriverInner::QuantizedGgufQwen3(d) => {
-                d.try_admit_sharing_prefix(prefix, prompt, max_new, temperature, seed, extras)
+                d.try_admit_sharing_prefix(prefix, prompt, max_new, temperature, seed, offered)
             }
             ServingDriverInner::QuantizedGgufLaguna(d) => {
-                d.try_admit_sharing_prefix(prefix, prompt, max_new, temperature, seed, extras)
+                d.try_admit_sharing_prefix(prefix, prompt, max_new, temperature, seed, offered)
             }
         };
         match shared {
@@ -827,7 +828,7 @@ fn run_batched<'m, M: fuel_inference::multi_session::PagedDecodeModel>(
     rx: Receiver<InferenceJob>,
     wrap: fn(FuelPagedSchedulerDriver<'m, M>) -> ServingDriverInner<'m>,
 ) {
-    let fuel_scheduler = match FuelPagedSchedulerDriver::new(
+    let mut fuel_scheduler = match FuelPagedSchedulerDriver::new(
         model,
         config.budget,
         config.kv_dtype,
@@ -839,6 +840,8 @@ fn run_batched<'m, M: fuel_inference::multi_session::PagedDecodeModel>(
         Ok(s) => s,
         Err(e) => return drain_with_error(rx, &format!("building the scheduler: {e}")),
     };
+    // A `logit_bias` id past the tokenizer's vocabulary is refused at admission, so the API can answer 400.
+    fuel_scheduler.set_vocab_limit(tokenizer.get_vocab_size(true));
     let ctrl_rx = config.ctrl_rx;
     let driver = ServingDriver {
         inner: wrap(fuel_scheduler),

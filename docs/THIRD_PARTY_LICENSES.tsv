@@ -49,7 +49,7 @@ byteorder@1.5.1											X				X
 byteorder-lite@0.1.0											X				X	
 bytes@1.12.2											X					
 bytesize@2.9.0		X														
-capant@0.1.32		X									X					
+capant@0.1.38		X									X					
 castaway@0.2.4											X					
 cc@1.15.0		X									X					
 cfg-if@1.0.5		X									X					
@@ -152,26 +152,26 @@ foldhash@0.2.0																X
 foreign-types@0.3.2		X									X					
 foreign-types-shared@0.1.1		X									X					
 form_urlencoded@1.2.3		X									X					
-fuel@0.101.0		X									X					
-fuel-backend-contract@0.101.0		X									X					
-fuel-correctness-fixtures@0.101.0		X									X					
-fuel-cpu-backend@0.101.0		X									X					
-fuel-cpu-kernels@0.101.0		X									X					
-fuel-dispatch@0.101.0		X									X					
-fuel-formats@0.101.0		X									X					
-fuel-graph@0.101.0		X									X					
-fuel-hardware@0.101.0		X									X					
-fuel-hub@0.101.0		X									X					
-fuel-inference@0.101.0		X									X					
-fuel-ir@0.101.0		X									X					
-fuel-kv-pool@0.101.0		X									X					
-fuel-loaders@0.101.0		X									X					
-fuel-memory@0.101.0		X									X					
-fuel-model-llama@0.101.0		X									X					
-fuel-model-phi@0.101.0		X									X					
-fuel-quantized@0.101.0		X									X					
-fuel-tensor@0.101.0		X									X					
-fuel-transformers@0.101.0		X									X					
+fuel@0.101.1		X									X					
+fuel-backend-contract@0.101.1		X									X					
+fuel-correctness-fixtures@0.101.1		X									X					
+fuel-cpu-backend@0.101.1		X									X					
+fuel-cpu-kernels@0.101.1		X									X					
+fuel-dispatch@0.101.1		X									X					
+fuel-formats@0.101.1		X									X					
+fuel-graph@0.101.1		X									X					
+fuel-hardware@0.101.1		X									X					
+fuel-hub@0.101.1		X									X					
+fuel-inference@0.101.1		X									X					
+fuel-ir@0.101.1		X									X					
+fuel-kv-pool@0.101.1		X									X					
+fuel-loaders@0.101.1		X									X					
+fuel-memory@0.101.1		X									X					
+fuel-model-llama@0.101.1		X									X					
+fuel-model-phi@0.101.1		X									X					
+fuel-quantized@0.101.1		X									X					
+fuel-tensor@0.101.1		X									X					
+fuel-transformers@0.101.1		X									X					
 futures@0.3.34		X									X					
 futures-channel@0.3.34		X									X					
 futures-core@0.3.34		X									X					
@@ -268,7 +268,7 @@ konst@0.4.3																X
 konst_proc_macros@0.4.1																X
 lazy_static@1.5.1		X									X					
 left-right@0.11.8		X									X					
-libc@0.2.191		X									X					
+libc@0.2.192		X									X					
 libloading@0.8.9									X							
 libm@0.2.16											X					
 libredox@0.1.25											X					
@@ -483,7 +483,7 @@ simdutf8@0.1.5		X									X
 siphasher@1.0.5		X									X					
 sketches-ddsketch@0.4.2		X														
 slab@0.4.12											X					
-smallvec@1.16.6		X									X					
+smallvec@1.16.7		X									X					
 socket2@0.6.7		X									X					
 spin@0.10.1											X					
 spm_precompiled@0.1.4		X														

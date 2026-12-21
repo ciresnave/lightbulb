@@ -722,6 +722,11 @@ fn queue_error_response(e: anyhow::Error) -> axum::response::Response {
         .is_some()
     {
         StatusCode::GATEWAY_TIMEOUT
+    } else if e
+        .downcast_ref::<crate::engine::model_runner::AdmissionRejected>()
+        .is_some()
+    {
+        StatusCode::BAD_REQUEST
     } else if e.downcast_ref::<ToolChoiceUnmet>().is_some()
         || e.downcast_ref::<FormatUnmet>().is_some()
     {
@@ -1133,7 +1138,7 @@ async fn create_chat_completion(
             Sampling {
                 temperature,
                 seed,
-                extras,
+                extras: extras.clone(),
             },
             state.config.request_timeout_ms,
             priority,
@@ -1281,7 +1286,7 @@ async fn create_chat_completion(
 /// How one generation samples: the request's `temperature`, optional `seed`, and the `top_p` / penalty extras.
 /// Bundled because they always travel together from a request to its `InferenceJob`, and as separate arguments
 /// they push the runners over clippy's argument limit.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub(crate) struct Sampling {
     pub temperature: f64,
     pub seed: Option<u64>,
@@ -1330,6 +1335,7 @@ pub(crate) fn sampling_extras(
         repetition_penalty: extra.repetition_penalty.unwrap_or(1.0),
         logprobs: None,
         prompt_logprobs: false,
+        logit_bias: extra.logit_bias.entries.clone(),
     }
 }
 
@@ -1368,7 +1374,7 @@ fn validate_chat_logprobs(request: &ChatCompletionRequest) -> Result<(), String>
 
 /// Non-OpenAI sampling knobs accepted on both request types (the names llama.cpp and vLLM use). `top_k` 0 and
 /// `min_p` 0 mean off, like llama.cpp; `repetition_penalty` 1.0 is off.
-#[derive(Debug, Clone, Copy, Default, PartialEq, serde::Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, serde::Deserialize)]
 pub struct ExtraSampling {
     /// Keep only the `k` most probable tokens; `0` disables. Negative is a 400.
     #[serde(default)]
@@ -1379,28 +1385,74 @@ pub struct ExtraSampling {
     /// Multiplicative penalty on tokens already seen, `> 0`; `1.0` disables.
     #[serde(default)]
     pub repetition_penalty: Option<f32>,
-    /// Whether the request carried a `logit_bias` with any entry. It cannot be applied, so it is refused
-    /// with a 400; `null` and `{}` are allowed.
-    #[serde(default, rename = "logit_bias", deserialize_with = "asks_for_bias")]
-    pub has_logit_bias: bool,
+    /// OpenAI `logit_bias`: a map from token id (a string) to a bias in `[-100, 100]`. `null` and `{}` change
+    /// nothing; a bad key, value or shape is a 400 from `ExtraSampling::validate`.
+    #[serde(default, deserialize_with = "parse_logit_bias")]
+    pub logit_bias: LogitBias,
 }
 
-/// `false` for `null` and `{}`, the two `logit_bias` values that change nothing.
-fn asks_for_bias<'de, D: serde::Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
-    Ok(
-        match <serde_json::Value as serde::Deserialize>::deserialize(d)? {
-            serde_json::Value::Null => false,
-            serde_json::Value::Object(entries) => !entries.is_empty(),
-            _ => true,
-        },
-    )
+/// A request's `logit_bias`, parsed. A malformed one is kept as `problem` so it becomes a 400 with a message
+/// (a deserialize error would give a generic 422).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct LogitBias {
+    /// `(token id, bias)`, ordered by id.
+    pub entries: Vec<(u32, f32)>,
+    /// Why the value cannot be used, when it cannot.
+    pub problem: Option<String>,
+}
+
+/// Most extreme bias OpenAI accepts, either way.
+const LOGIT_BIAS_LIMIT: f64 = 100.0;
+
+fn parse_logit_bias<'de, D: serde::Deserializer<'de>>(d: D) -> Result<LogitBias, D::Error> {
+    let value = <serde_json::Value as serde::Deserialize>::deserialize(d)?;
+    Ok(match value {
+        serde_json::Value::Null => LogitBias::default(),
+        serde_json::Value::Object(map) => {
+            let mut entries = Vec::with_capacity(map.len());
+            for (key, v) in &map {
+                let Ok(id) = key.parse::<u32>() else {
+                    return Ok(LogitBias::refused(format!(
+                        "`logit_bias` key {key:?} is not a token id"
+                    )));
+                };
+                match v.as_f64() {
+                    Some(b) if (-LOGIT_BIAS_LIMIT..=LOGIT_BIAS_LIMIT).contains(&b) => {
+                        entries.push((id, b as f32));
+                    }
+                    _ => {
+                        return Ok(LogitBias::refused(format!(
+                            "`logit_bias` for token {id} must be a number in [-100, 100]"
+                        )));
+                    }
+                }
+            }
+            entries.sort_by_key(|(id, _)| *id);
+            LogitBias {
+                entries,
+                problem: None,
+            }
+        }
+        _ => LogitBias::refused(
+            "`logit_bias` must be an object mapping token ids to biases".to_string(),
+        ),
+    })
+}
+
+impl LogitBias {
+    fn refused(problem: String) -> Self {
+        Self {
+            entries: Vec::new(),
+            problem: Some(problem),
+        }
+    }
 }
 
 impl ExtraSampling {
     /// 400 text for a value Fuel would refuse. NaN fails every comparison, so it is refused too.
     pub(crate) fn validate(&self) -> Result<(), String> {
-        if self.has_logit_bias {
-            return Err("`logit_bias` is not supported".to_string());
+        if let Some(problem) = &self.logit_bias.problem {
+            return Err(problem.clone());
         }
         if let Some(k) = self.top_k.filter(|k| *k < 0) {
             return Err(format!("top_k={k} is out of range: it must be >= 0"));
@@ -1621,6 +1673,7 @@ async fn create_chat_completion_with_contract(
                 .as_millis()
                 .try_into()
                 .unwrap_or(u64::MAX);
+            let extras = extras.clone();
             async move {
                 run_inference_once_owned(
                     tx,
@@ -5355,7 +5408,7 @@ mod tests {
                 .extend(extra.as_object().unwrap().clone());
             b
         };
-        let pick = |j: &crate::engine::model_runner::InferenceJob| j.extras;
+        let pick = |j: &crate::engine::model_runner::InferenceJob| j.extras.clone();
         assert_eq!(
             enqueued(body(serde_json::json!({})), pick).await,
             [SamplingExtras::default()]
@@ -5372,7 +5425,10 @@ mod tests {
         };
         let sent =
             serde_json::json!({"top_p": 0.9, "presence_penalty": 0.5, "frequency_penalty": -0.25});
-        assert_eq!(enqueued(body(sent.clone()), pick).await, [want]);
+        assert_eq!(
+            enqueued(body(sent.clone()), pick).await,
+            std::slice::from_ref(&want)
+        );
         let mut streaming = sent;
         streaming["stream"] = serde_json::json!(true);
         assert_eq!(enqueued(body(streaming), pick).await, [want]);
@@ -5691,6 +5747,52 @@ mod tests {
             }
         );
         assert_eq!(parse(serde_json::json!({})), ExtraSampling::default());
+    }
+
+    /// A `logit_bias` is parsed to `(id, bias)` pairs ordered by id and reaches the engine's extras; a bad key,
+    /// value or shape is a 400 with a reason, and `null` / `{}` change nothing.
+    #[test]
+    fn logit_bias_parses_validates_and_maps() {
+        use crate::engine::model_runner::SamplingExtras;
+        let parse = |v: serde_json::Value| -> ExtraSampling { serde_json::from_value(v).unwrap() };
+        for ok in [
+            serde_json::json!({"logit_bias": null}),
+            serde_json::json!({"logit_bias": {}}),
+        ] {
+            let extra = parse(ok.clone());
+            assert!(extra.validate().is_ok(), "{ok}");
+            assert_eq!(
+                sampling_extras(1.0, 0.0, 0.0, &extra),
+                SamplingExtras::default()
+            );
+        }
+        for bad in [
+            serde_json::json!({"logit_bias": {"abc": 1}}),
+            serde_json::json!({"logit_bias": {"-1": 1}}),
+            serde_json::json!({"logit_bias": {"5": 100.5}}),
+            serde_json::json!({"logit_bias": {"5": -101}}),
+            serde_json::json!({"logit_bias": {"5": "high"}}),
+            serde_json::json!({"logit_bias": "5"}),
+            serde_json::json!({"logit_bias": [1, 2]}),
+        ] {
+            let message = parse(bad.clone()).validate().expect_err(&bad.to_string());
+            assert!(message.contains("logit_bias"), "{bad}: {message}");
+        }
+        let on = parse(serde_json::json!({"logit_bias": {"30": -100, "7": 2.5, "9": 100}}));
+        assert!(on.validate().is_ok());
+        assert_eq!(
+            sampling_extras(1.0, 0.0, 0.0, &on).logit_bias,
+            vec![(7, 2.5), (9, 100.0), (30, -100.0)]
+        );
+        assert_eq!(
+            queue_error_response(anyhow::Error::new(
+                crate::engine::model_runner::AdmissionRejected(
+                    "token 99999 is outside the vocabulary".into()
+                )
+            ))
+            .status(),
+            StatusCode::BAD_REQUEST
+        );
     }
 
     #[tokio::test]

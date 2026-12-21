@@ -283,6 +283,11 @@ fn generation_error(e: &anyhow::Error) -> Response {
         .is_some()
     {
         StatusCode::GATEWAY_TIMEOUT
+    } else if e
+        .downcast_ref::<crate::engine::model_runner::AdmissionRejected>()
+        .is_some()
+    {
+        StatusCode::BAD_REQUEST
     } else {
         StatusCode::INTERNAL_SERVER_ERROR
     };
@@ -783,11 +788,13 @@ mod tests {
         assert!(reject_unsupported(&ask_completion(serde_json::json!({"logprobs": 20}))).is_none());
     }
 
-    /// A `logit_bias` that would change output is a 400, not ignored; an empty or null one is allowed.
+    /// A malformed or out-of-range `logit_bias` is a 400; a well-formed one, an empty one and null are accepted.
     #[test]
-    fn logit_bias_is_refused_unless_empty() {
+    fn logit_bias_is_refused_only_when_malformed() {
         for (bias, refused) in [
-            (serde_json::json!({"50256": -100}), true),
+            (serde_json::json!({"50256": -100}), false),
+            (serde_json::json!({"50256": 101}), true),
+            (serde_json::json!({"x": 1}), true),
             (serde_json::json!("50256"), true),
             (serde_json::json!({}), false),
             (serde_json::Value::Null, false),

@@ -262,7 +262,7 @@ pub(crate) fn run_scheduled_jobs<D: SchedulerDriver>(
                 job.max_new_tokens,
                 job.temperature,
                 job.seed,
-                job.extras,
+                job.extras.clone(),
             ) {
                 Ok(id) => {
                     // M4 slice 5.4c (Option B) wiring: best-effort only --
@@ -293,7 +293,10 @@ pub(crate) fn run_scheduled_jobs<D: SchedulerDriver>(
                     break;
                 }
                 Err(AdmitError::Rejected(msg)) => {
-                    send_error(job.response_mode, anyhow::anyhow!(msg));
+                    send_error(
+                        job.response_mode,
+                        anyhow::Error::new(crate::engine::model_runner::AdmissionRejected(msg)),
+                    );
                 }
             }
         }
@@ -637,7 +640,7 @@ mod tests {
             extras: SamplingExtras,
         ) -> Result<u64, AdmitError> {
             self.seed_log.borrow_mut().push(seed);
-            self.extras_log.borrow_mut().push(extras);
+            self.extras_log.borrow_mut().push(extras.clone());
             if self.sessions.len() >= self.capacity {
                 return Err(AdmitError::NoCapacity);
             }
@@ -847,7 +850,11 @@ mod tests {
             ..SamplingExtras::default()
         };
         tx.send(plain).unwrap();
-        tx.send(InferenceJob { extras, ..tuned }).unwrap();
+        tx.send(InferenceJob {
+            extras: extras.clone(),
+            ..tuned
+        })
+        .unwrap();
         drop(tx);
 
         let driver = FakeDriver::new(4);
