@@ -65,3 +65,14 @@ jobs:
         shell: bash
         run: |
           cargo test --release --features fuel-engine --test c1_prefill_vs_decode --test gguf_serving_e2e --test chat_template_e2e -- --ignored --test-threads=1 --nocapture
+
+      # The `#[ignore]`d lib tests that need the models, by name. They are ignored so a plain `cargo test` on a machine
+      # without the files does not fail; here the files are provisioned (first step), so they must run and pass. Four
+      # filters, four expected: a rename that matches nothing exits 0, so the count is read.
+      - name: ignored lib tests that need the models
+        shell: bash
+        run: |
+          out="$(cargo test --release --lib -- --ignored --test-threads=1 --nocapture \
+            quantized_llama_gguf_serves_a_coherent_completion generates_coherent_text_end_to_end \
+            loads_tinyllama_from_local_dir our_metadata_agrees_with_candles_on_every_file_both_can_read 2>&1)"; echo "$out" | tail -12
+          echo "$out" | grep -q "test result: ok. 4 passed; 0 failed" || { echo "::error::expected 4 passed from the ignored lib tests"; exit 1; }
