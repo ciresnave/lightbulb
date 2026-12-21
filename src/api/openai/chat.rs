@@ -1386,7 +1386,7 @@ pub struct ExtraSampling {
     #[serde(default)]
     pub repetition_penalty: Option<f32>,
     /// OpenAI `logit_bias`: a map from token id (a string) to a bias in `[-100, 100]`. `null` and `{}` change
-    /// nothing; a bad key, value or shape is a 400 from [`ExtraSampling::validate`].
+    /// nothing; a bad key, value or shape is a 400 from `ExtraSampling::validate`.
     #[serde(default, deserialize_with = "parse_logit_bias")]
     pub logit_bias: LogitBias,
 }
