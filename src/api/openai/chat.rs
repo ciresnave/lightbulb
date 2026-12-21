@@ -5425,7 +5425,10 @@ mod tests {
         };
         let sent =
             serde_json::json!({"top_p": 0.9, "presence_penalty": 0.5, "frequency_penalty": -0.25});
-        assert_eq!(enqueued(body(sent.clone()), pick).await, [want.clone()]);
+        assert_eq!(
+            enqueued(body(sent.clone()), pick).await,
+            std::slice::from_ref(&want)
+        );
         let mut streaming = sent;
         streaming["stream"] = serde_json::json!(true);
         assert_eq!(enqueued(body(streaming), pick).await, [want]);
