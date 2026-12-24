@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.47.7 — ignored-test disposition: `SemanticSearch::with_query_embedder`, served-driver bench example
+
+Every remaining `#[ignore]` now has a disposition (ROADMAP C1c1..C1c8). `SemanticSearch::with_query_embedder` (new) lets `test_semantic_search_score_threshold` run with a deterministic embedder, so that test is no longer ignored. `bench_served_driver_steps` became `examples/served_driver_bench.rs` over a `#[doc(hidden)]` `served_driver_step_timings`. `quantized_llama_gguf_serves_a_coherent_completion` was re-measured at Fuel 0.101.1 and passes (137 s); its stale ignore text is corrected. `selfhosted.yml` gains a step that runs the four model-dependent ignored lib tests and asserts four passed; the PostgreSQL step in `ci.yml` asserts `1 passed`. The `#[ignore]` count is 69. Verified locally: `scripts/clippy_gate.py`, `cargo doc`, and the lib suite (1031 passed, 0 failed, 5 ignored).
+
 ## 0.47.6 — logit_bias is applied
 
 `logit_bias` on `/v1/chat/completions` and `/v1/completions` now changes the sampling instead of being refused. The request's map of token id (a string) to a bias in `[-100, 100]` is passed to Fuel 0.101, which adds it to the logits before temperature and the top-k, top-p and min-p filters; the reported logprobs stay those of the unbiased distribution. A bad key, a value outside the range or a map of the wrong shape is a 400 with the reason, and so is a token id outside the tokenizer's vocabulary on a non-streaming request (a stream reports it as an error event, because its headers are already sent). `null` and `{}` change nothing.
