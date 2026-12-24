@@ -121,8 +121,10 @@ jobs:
       - name: cargo test -- PersistAnt CheckStatus::Unreachable proof (Step 5)
         shell: bash
         run: |
-          cargo test --lib check_database_reports_unreachable_when_a_live_backend_goes_away \
-            -- --ignored --test-threads=1
+          # By name, with the count read: a filter that matches nothing exits 0, so a rename would drop this test silently.
+          out="$(cargo test --lib check_database_reports_unreachable_when_a_live_backend_goes_away \
+            -- --ignored --test-threads=1 2>&1)"; echo "$out" | tail -8
+          echo "$out" | grep -q "test result: ok. 1 passed; 0 failed" || { echo "::error::expected 1 passed from the Unreachable proof"; exit 1; }
 
       # tracing::error! calls in the request path (e.g. the pre-auth
       # attempt limiter failing its own DB query) go nowhere in a test

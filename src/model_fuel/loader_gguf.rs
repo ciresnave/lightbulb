@@ -268,35 +268,19 @@ mod tests {
     /// `fuel_engine_http.rs`'s f32 SafeTensors path, this one does not wait
     /// on the GPU desktop CireSnave is standing up.
     ///
-    /// `#[ignore]`d for two reasons, both dated 2026-09-24 and both run BY
-    /// HAND that day against the local corpus path above:
+    /// `#[ignore]`d only because it needs a 638 MB checkpoint on disk that a
+    /// plain `cargo test` machine does not have. It runs, and must pass, in
+    /// `selfhosted.yml` (step "ignored lib tests that need the models").
     ///
-    /// 1. It needs a 638 MB checkpoint on disk that CI does not have —
-    ///    same shape as every other checkpoint-gated test in this crate.
-    /// 2. ⚠️ **It currently FAILS, and not from a Lightbulb bug.** The one
-    ///    local TinyLlama Q4_0 GGUF file stores `output.weight` as Q6_K
-    ///    (llama.cpp's ordinary practice: the output/embedding tensors stay
-    ///    at higher precision even in a "Q4_0" file). Fuel's
-    ///    `lazy_quantized_llama::dequant_bytes_to_f32`
-    ///    (fuel-transformers/src/models/lazy_quantized_llama.rs:497-553,
-    ///    checked against fuel's `origin/main` 2026-09-24) wires ONLY
-    ///    `F32`/`F16`/`BF16`/`Q4_0` — everything else, including Q6_K,
-    ///    hits its catch-all error arm — even though `fuel-quantized`'s
-    ///    `k_quants.rs` already implements full K-quant dequant
-    ///    (`BlockQ6K: GgmlType`) one layer down. **The capability exists in
-    ///    fuel, just not wired into this specific model loader.** Filed
-    ///    with the fuel lane the same day this test was added; this repo
-    ///    cannot fix it. The wiring above this call (config extraction,
-    ///    tokenizer, `FuelDecoder` dispatch) is confirmed reached — the
-    ///    failure is exactly at, and only at, fuel's own dequant dispatch.
+    /// Measured 2026-12-21 at Fuel 0.101.1 on the local Q4_0 file (whose
+    /// `output.weight` is Q6_K): it PASSES (137 s). The 2026-09-24 failure
+    /// (Fuel's `lazy_quantized_llama` had no K-quant dequant arm) no longer
+    /// reproduces.
     ///
-    /// **Trigger to re-run:** the fuel lane wires K-quant dequant into
-    /// `lazy_quantized_llama`, OR a Q4_0-throughout (no K-quant tensors at
-    /// all) GGUF becomes available locally. Either removes this ignore.
     /// Run: `cargo test --features fuel-engine --lib
     /// model_fuel::loader_gguf -- --ignored --nocapture`.
     #[test]
-    #[ignore = "needs a 638 MB checkpoint AND currently fails on it: fuel's lazy_quantized_llama doesn't dequant this file's Q6_K output.weight (filed 2026-09-24, not a Lightbulb bug — see doc comment)"]
+    #[ignore = "needs a 638 MB checkpoint on disk; run by selfhosted.yml"]
     fn quantized_llama_gguf_serves_a_coherent_completion() -> anyhow::Result<()> {
         let Some(path) = tinyllama_gguf_path() else {
             panic!(

@@ -370,10 +370,15 @@ fn prefix_within(text: &str, max_bytes: usize) -> &str {
     &text[..end]
 }
 
+/// Turns a query into the embedding it is scored with. Supplied by the caller, so this module needs no model.
+pub type QueryEmbedder = std::sync::Arc<dyn Fn(&str) -> Vec<f32> + Send + Sync>;
+
 /// Simple semantic search using cosine similarity of embeddings
 pub struct SemanticSearch {
     /// Embedding dimension (for validation)
     embedding_dim: usize,
+    /// Embeds the query. `None` keeps the zero-vector stand-in, which scores every document 0.
+    query_embedder: Option<QueryEmbedder>,
 }
 
 impl SemanticSearch {
@@ -382,7 +387,19 @@ impl SemanticSearch {
     /// The query is not embedded yet: a zero vector stands in for it, so every
     /// document with an embedding scores 0.
     pub fn new(embedding_dim: usize) -> Self {
-        Self { embedding_dim }
+        Self {
+            embedding_dim,
+            query_embedder: None,
+        }
+    }
+
+    /// Score documents against `embedder(query)` instead of the zero vector. The embedder must return vectors of
+    /// the documents' length; a query vector of another length scores every document 0, as cosine similarity
+    /// does for mismatched lengths.
+    #[must_use]
+    pub fn with_query_embedder(mut self, embedder: QueryEmbedder) -> Self {
+        self.query_embedder = Some(embedder);
+        self
     }
 
     /// Compute cosine similarity between two vectors
@@ -422,9 +439,11 @@ impl SearchStrategy for SemanticSearch {
             return Err(SearchError::EmptyQuery);
         }
 
-        // For now, we'll use a placeholder query embedding
-        // In production, this would call an embedding model
-        let query_embedding = vec![0.0f32; self.embedding_dim];
+        // Without an embedder the query is a zero vector, which scores every document 0.
+        let query_embedding = match &self.query_embedder {
+            Some(embed) => embed(query),
+            None => vec![0.0f32; self.embedding_dim],
+        };
 
         let mut results = Vec::new();
 
@@ -966,56 +985,60 @@ mod tests {
         }
     }
 
-    /// ⚠️ CANNOT RUN YET, AND MUST NOT PASS WHILE IT CANNOT.
+    /// `min_score` keeps the documents whose cosine similarity to the query embedding reaches it and drops the
+    /// rest. The query is embedded by a supplied embedder (a fixed vector here), because without one the query
+    /// is a zero vector and every score is 0.
     ///
-    /// `SemanticSearch::search` uses a PLACEHOLDER query embedding — a zero
-    /// vector, `vec![0.0f32; self.embedding_dim]`, with the comment "in
-    /// production, this would call an embedding model". `cosine_similarity` of
-    /// zeros against anything is 0, so ANY `min_score` above 0 filters every
-    /// document out and the result set is always empty.
-    ///
-    /// This test asserted its property inside `for result in &results`, so over
-    /// that empty set it ran zero assertions and reported `ok`. It has never
-    /// exercised the threshold it is named for.
-    ///
-    /// **Not repaired by weakening it.** Making it green would mean either
-    /// restoring the vacuity or asserting that the threshold returns nothing —
-    /// which pins the placeholder as though it were the contract, and forces
-    /// whoever implements real embeddings to delete a passing test to make
-    /// progress.
-    ///
-    /// So it is `#[ignore]`d with the reason, and the `!results.is_empty()`
-    /// guard stays: when a real query embedding lands, remove the `#[ignore]`
-    /// and this becomes the test it was always supposed to be.
+    /// Both directions are asserted: the near document is returned and the far one is not. A loop over the
+    /// results alone would pass on an empty set, which is also what an over-aggressive threshold produces.
     #[test]
-    #[ignore = "SemanticSearch uses a placeholder zero-vector query embedding, so every score is 0 and any threshold returns nothing"]
     fn test_semantic_search_score_threshold() {
-        let search = SemanticSearch::new(3);
+        let search = SemanticSearch::new(3)
+            .with_query_embedder(std::sync::Arc::new(|_| vec![1.0, 0.0, 0.0]));
 
+        // cosine to [1, 0, 0]: doc1 = 1.0, doc2 = 0.1 / sqrt(0.1^2 + 1) ~= 0.0995.
         let doc1 = create_test_document("doc1", "High relevance", "code")
             .with_embedding(vec![1.0, 0.0, 0.0]);
         let doc2 = create_test_document("doc2", "Low relevance", "code")
-            .with_embedding(vec![0.1, 0.0, 0.0]);
+            .with_embedding(vec![0.1, 1.0, 0.0]);
 
         let documents = vec![doc1, doc2];
         let config = SearchConfig::default().with_min_score(0.5);
 
         let results = search.search("query", &documents, &config).unwrap();
-        // ASSERT THE COLLECTION BEFORE ASSERTING OVER IT.
-        //
-        // Over an empty `results` the loop runs zero times and this passes.
-        // "Returns nothing" is precisely what an inverted or over-aggressive
-        // `min_score` produces, so without this the test is blind in the SAME
-        // DIRECTION as the bug it exists to catch.
+        let ids: Vec<&str> = results
+            .iter()
+            .map(|r| r.document.metadata.id.as_str())
+            .collect();
+        assert_eq!(
+            ids,
+            ["doc1"],
+            "only the document above the 0.5 threshold is returned"
+        );
         assert!(
-            !results.is_empty(),
-            "the high-relevance document must survive a 0.5 threshold, or the loop below asserts nothing"
+            (results[0].score - 1.0).abs() < 1e-6,
+            "score was {}",
+            results[0].score
         );
 
-        // All results should have score >= 0.5
-        for result in &results {
-            assert!(result.score >= 0.5);
-        }
+        // The control: the same documents with no threshold return both, so the drop above is the threshold's.
+        let all = search
+            .search(
+                "query",
+                &documents,
+                &SearchConfig::default().with_min_score(0.0),
+            )
+            .unwrap();
+        assert_eq!(all.len(), 2);
+
+        // Without an embedder the query is a zero vector: every score is 0, so a positive threshold returns nothing.
+        let unembedded = SemanticSearch::new(3);
+        assert!(
+            unembedded
+                .search("query", &documents, &config)
+                .unwrap()
+                .is_empty()
+        );
     }
 
     #[test]
