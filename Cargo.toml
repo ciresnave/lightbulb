@@ -5,7 +5,7 @@
     license     = "MIT OR Apache-2.0"
     name        = "lightbulb"
     repository  = "https://github.com/ciresnave/lightbulb"
-    version     = "0.47.7"
+    version     = "0.48.0"
 
 [features]
     # CUDA, via Fuel only. Was `["candlelight/cuda", "fuel/cuda"]`; candlelight
@@ -37,13 +37,13 @@
     clap               = { version = "4", features = ["derive"] }
     ggml-quants        = "0.1.0"
     # JSON Schema validation for `response_format: json_schema` (A5).
-    jsonschema         = { version = "0.65", default-features = false }
+    jsonschema         = { version = "0.67", default-features = false }
     memmap2            = "0.9"
-    mlmf-core          = "0.12.5"
-    mlmf-ggml          = "0.12.5"
-    mlmf-gguf          = "0.12.5"
-    mlmf-source-hub    = "0.12.5"
-    mlmf-hf-layout     = "0.12.5"
+    mlmf-core          = "0.13.1"
+    mlmf-ggml          = "0.13.1"
+    mlmf-gguf          = "0.13.1"
+    mlmf-source-hub    = "0.13.1"
+    mlmf-hf-layout     = "0.13.1"
     # Chat-template rendering. HuggingFace `chat_template` values are Jinja.
     # minijinja is pure Rust with no C dependencies, which keeps the CUDA build
     # unaffected.
@@ -85,20 +85,20 @@
     # Thin persistence layer over OpenDAL (crates.io, not git/path — CIRESNAVE-EXPECTATIONS §6.8).
     # Backs `cache::tiered_storage::FileDiskStore`'s disk tier; declares the needs it uses
     # (read/write/delete/atomic-replace) and is refused at open if the backend can't give them.
-    persistant         = "0.29.6"
+    persistant         = "0.30.21"
     rand               = "0.10"
     rayon              = "1.10"
     regex              = "1"
     serde              = { version = "1", features = ["derive"] }
     serde_json         = "1"
     sha2               = "0.11"
-    thiserror          = "2"
+    thiserror          = "2.0.24"
     tokenizers         = { version = "0.23", default-features = false, features = ["onig"] }
-    tokio              = { version = "1", features = ["macros", "rt-multi-thread"] }
+    tokio              = { version = "1.55.0", features = ["macros", "rt-multi-thread"] }
     tokio-stream       = "0.1"
     tracing            = "0.1"
     tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
-    uuid               = { version = "1.0", features = ["v4", "serde"] }
+    uuid               = { version = "1.30.0", features = ["v4", "serde"] }
 
     # HTTP API dependencies
     axum               = { version = "0.8", features = ["tokio"] }
@@ -109,8 +109,8 @@
     futures-util       = "0.3"
     hex                = "0.4"
     reqwest            = { version = "0.13", default-features = false, features = ["json", "stream", "rustls-no-provider"] }
-    persistant-sqlx       = "0.29.6"
-    persistant-relational = "0.29.6"
+    persistant-sqlx       = { version = "0.30.21", features = ["postgres"] }
+    persistant-relational = "0.30.21"
     # Only to pick a `TlsPolicy` for `PgBackend::connect_with` from
     # `DATABASE_URL`'s own `sslmode` (and to recognize a loopback host) --
     # see `tls_policy_for` in `api/mod.rs`. `connect_with`'s pool bounds
@@ -222,7 +222,7 @@
     fuel-vulkan-backend = { version = "0.101.1", optional = true }
     # The GPU probe `vram_return_probe` calls `MemoryPool::trim_to` on the driver's
     # default pool (F2 P2 measurement). Same version Fuel's CUDA backend resolves.
-    baracuda-driver = { version = "0.1.0-alpha.148", optional = true }
+    baracuda-driver = { version = "0.1.0-alpha.313", optional = true }
     # Fuel's device inventory (name, total memory) for `model_fuel::device`; only
     # the CUDA arm is read today, so it rides on `fuel-cuda`.
     fuel-hardware = { version = "0.101.1", optional = true }
@@ -289,11 +289,11 @@ postgres-types = { version = "0.2", features = ["with-uuid-1"] }
 # exhaustive match on Node/Family, and no Tolerance::Exact diff call, so none
 # of the 0.4.0 breaking changes apply to this file's usage — verified by
 # running the suite after the bump, not assumed.
-kiss-ref-core  = "0.7.1"
-kiss-ops-vocab = "0.7.1"
+kiss-ref-core  = "0.10.0"
+kiss-ops-vocab = "0.10.0"
 tempfile       = "3"
 # Live-server load/stress tests (tests/load_stress_tests.rs): ant-first HTTP client.
-httpant-client = "0.9.12"
+httpant-client = "0.10.10"
 tower          = { version = "0.5", features = ["util"] }
 http-body-util = "0.1"
 base64         = "0.23"
