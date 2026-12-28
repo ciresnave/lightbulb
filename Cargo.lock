@@ -377,9 +377,9 @@ dependencies = [
 
 [[package]]
 name = "baracuda-cublas"
-version = "0.1.0-alpha.301"
+version = "0.1.0-alpha.313"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2b8fa9dc83e0a83df726b9959b4d0184e8a647cf3206576ac40680275fee6ad4"
+checksum = "4af323f96719375600103afb8a88780d611bd6d516231b4cb57f483c4b93db0f"
 dependencies = [
  "baracuda-core",
  "baracuda-cublas-sys",
@@ -391,9 +391,9 @@ dependencies = [
 
 [[package]]
 name = "baracuda-cublas-sys"
-version = "0.1.0-alpha.301"
+version = "0.1.0-alpha.313"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e3f903e8c297ec44fbcbdebd6147a3d9af6abb407347d19726893df2dd793733"
+checksum = "fc649438ccd1f7cec61822b8614d73844deea5d0267fe22a1bc241fb354435a9"
 dependencies = [
  "baracuda-build",
  "baracuda-core",
@@ -414,9 +414,9 @@ dependencies = [
 
 [[package]]
 name = "baracuda-curand"
-version = "0.1.0-alpha.301"
+version = "0.1.0-alpha.313"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "69347cd8e11e034b23a2081324a3f8b9332aa43e271138967a0e416c42d5a3ea"
+checksum = "f4c246f0769f32ee7ea57984d63cbffe6ebefc19d8abf7f8df0ad71fa1292311"
 dependencies = [
  "baracuda-core",
  "baracuda-cuda-sys",
@@ -428,9 +428,9 @@ dependencies = [
 
 [[package]]
 name = "baracuda-curand-sys"
-version = "0.1.0-alpha.301"
+version = "0.1.0-alpha.313"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "41a9f44e73a764486b63b210d4e73bcbe7c71a8bebe5aec0d85d9ba36edde487"
+checksum = "34c33518069d944f9fd0b41e9edeb6cc82a4229943a31dfa695cb9f43f3bee43"
 dependencies = [
  "baracuda-build",
  "baracuda-core",
@@ -440,9 +440,9 @@ dependencies = [
 
 [[package]]
 name = "baracuda-cutlass"
-version = "0.1.0-alpha.301"
+version = "0.1.0-alpha.313"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b5fc3de834b21bca020ff9e571682b79385a267a1331b801713f7d45415364f3"
+checksum = "4bf1add9e8c2de351524e77e431e8e2a11a4c7fbced6c5a026d7363c43d72e89"
 dependencies = [
  "baracuda-cublas",
  "baracuda-cublas-sys",
@@ -456,9 +456,9 @@ dependencies = [
 
 [[package]]
 name = "baracuda-cutlass-kernels-sys"
-version = "0.1.0-alpha.301"
+version = "0.1.0-alpha.313"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d7612f02293739f4e05f9e558fac3df1a663df6f8d8c5f75ae24ef9688266167"
+checksum = "5118f7032bb83d3d0ff0c69d3eddbf68609d79676cced9e7219806e1a7b83886"
 dependencies = [
  "baracuda-cutlass-sys",
  "baracuda-forge",
@@ -466,9 +466,9 @@ dependencies = [
 
 [[package]]
 name = "baracuda-cutlass-sys"
-version = "0.1.0-alpha.301"
+version = "0.1.0-alpha.313"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "655128b79d74bc1386fa6db7bd7d7492378b7646500abb5bf93a46679ed638e8"
+checksum = "3958657f6a425198a1d9282686ff2c0f3ebeac52465ce308b324873beaf8a759"
 dependencies = [
  "fs2",
 ]
@@ -487,9 +487,9 @@ dependencies = [
 
 [[package]]
 name = "baracuda-forge"
-version = "0.1.0-alpha.301"
+version = "0.1.0-alpha.313"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ec77cd22aefd21511bf43df2f16349c615cf3d50ff1a24e58e71d9a1be9eadf6"
+checksum = "cd0022e4f5a9eaf01802533ba8165fc98e90297fabc5550ab6c7a2dcc87ba073"
 dependencies = [
  "baracuda-build",
  "fs2",
@@ -500,14 +500,14 @@ dependencies = [
  "serde_json",
  "sha2",
  "thiserror 2.0.24",
- "walkdir",
+ "walkdir 3.1.1",
 ]
 
 [[package]]
 name = "baracuda-kernels-sys"
-version = "0.1.0-alpha.301"
+version = "0.1.0-alpha.313"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "db111674c299579a5e9dad4978193430af35fa60e2da93c8834653a4396dd67d"
+checksum = "f8ecc4495e16d7b99c57c5253a638b1cd6fa81db9d17b5299a3977a1c4415483"
 dependencies = [
  "baracuda-core",
  "baracuda-cutlass-kernels-sys",
@@ -517,23 +517,23 @@ dependencies = [
 
 [[package]]
 name = "baracuda-kernels-types"
-version = "0.1.0-alpha.301"
+version = "0.1.0-alpha.313"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b0c3532c02956795fd45e512a1dcb8d32157dcf61a447fbe83878a74ae1297e0"
+checksum = "ff4c419a523348cc79ccaf79034f0490ddf837b910c4b73b38798b749ed13ddc"
 dependencies = [
  "baracuda-driver",
  "baracuda-types",
  "float8",
  "half",
  "thiserror 2.0.24",
- "unpopped-vocab 0.143.12",
+ "unpopped-vocab",
 ]
 
 [[package]]
 name = "baracuda-nvrtc"
-version = "0.1.0-alpha.301"
+version = "0.1.0-alpha.313"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "edafd12b825943676e06ecc288715128b95c0deb94b352e3c5400656dac68aae"
+checksum = "60f8772186ea9eee576bf6c4faf440c560c54cf1c2a2220014a7bcd4d52650f6"
 dependencies = [
  "baracuda-core",
  "baracuda-nvrtc-sys",
@@ -543,9 +543,9 @@ dependencies = [
 
 [[package]]
 name = "baracuda-nvrtc-sys"
-version = "0.1.0-alpha.301"
+version = "0.1.0-alpha.313"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0cc59d55ba1997463bb5430452cd25f2f8bed76e6ca134987bb2595c1c7382cf"
+checksum = "36489b2c385402ddbc9be35a629365f32ded407316121d79d75ac9e91c7517ac"
 dependencies = [
  "baracuda-build",
  "baracuda-core",
@@ -560,7 +560,7 @@ checksum = "118635f542a7691f9ef395657bf56e11b83d77b88d5aeff09e156e7b7e068806"
 dependencies = [
  "float8",
  "half",
- "unpopped-vocab 0.166.9",
+ "unpopped-vocab",
 ]
 
 [[package]]
@@ -905,7 +905,7 @@ version = "3.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "faf9468729b8cbcea668e36183cb69d317348c2e08e994829fb56ebfdfbaac34"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -1106,7 +1106,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tinytemplate",
- "walkdir",
+ "walkdir 2.5.1",
 ]
 
 [[package]]
@@ -1623,7 +1623,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e35d6e78f4cebb90e51d543db8fe41528851d6deeef6ef21ebd4bfdc1e784776"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -3205,7 +3205,7 @@ checksum = "3640c1c38b8e4e43584d8df18be5fc6b0aa314ce6ebf51b53313d4306cca8e46"
 dependencies = [
  "hermit-abi",
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -5040,7 +5040,7 @@ dependencies = [
  "once_cell",
  "socket2",
  "tracing",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -5345,7 +5345,7 @@ dependencies = [
  "tokio",
  "tokio-postgres",
  "toml",
- "walkdir",
+ "walkdir 2.5.1",
 ]
 
 [[package]]
@@ -5590,7 +5590,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -5658,7 +5658,7 @@ dependencies = [
  "security-framework",
  "security-framework-sys",
  "webpki-root-certs",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -6426,7 +6426,7 @@ dependencies = [
  "enum-as-inner",
  "libc",
  "thiserror 1.0.69",
- "walkdir",
+ "walkdir 2.5.1",
 ]
 
 [[package]]
@@ -6515,7 +6515,7 @@ dependencies = [
  "getrandom 0.4.4",
  "once_cell",
  "rustix",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -7215,16 +7215,6 @@ dependencies = [
 
 [[package]]
 name = "unpopped-vocab"
-version = "0.143.12"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9699b06928c7329f41636298ffb9fb1865165be012da851bac1bf9ac7ea87933"
-dependencies = [
- "float8",
- "half",
-]
-
-[[package]]
-name = "unpopped-vocab"
 version = "0.166.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8e91c94972e9fdf16a795bb89b7ebefec12d58b28e102d4b9e77ebceeef590f1"
@@ -7414,6 +7404,18 @@ checksum = "b42e295b7452c4604982280d8586001fcad9b8b201cac67bca9771e7a7475403"
 dependencies = [
  "same-file",
  "winapi-util",
+]
+
+[[package]]
+name = "walkdir"
+version = "3.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d99cfc326f8bdfc7d9b8db9c2f02873a493eb56853f75a568893b4a9eaa843c2"
+dependencies = [
+ "cc",
+ "libc",
+ "same-file",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]
@@ -7624,7 +7626,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]

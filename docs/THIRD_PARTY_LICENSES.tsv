@@ -139,7 +139,7 @@ etcetera@0.11.0		X									X
 event-listener@5.4.2		X									X					
 evmap@11.0.0		X									X					
 fancy-regex@0.17.0											X					
-fancy-regex@0.20.2											X					
+fancy-regex@0.21.0											X					
 fastrand@2.5.0		X									X					
 fdeflate@0.3.7		X									X					
 find-msvc-tools@0.1.18		X									X					
@@ -228,12 +228,12 @@ hyper-tls@0.6.0		X									X
 hyper-util@0.1.22											X					
 iana-time-zone@0.1.65		X									X					
 iana-time-zone-haiku@0.1.2		X									X					
-icu_collections@2.4.0														X		
+icu_collections@2.3.0														X		
 icu_locale_core@2.4.0														X		
-icu_normalizer@2.4.0														X		
-icu_normalizer_data@2.4.0														X		
-icu_properties@2.4.0														X		
-icu_properties_data@2.4.0														X		
+icu_normalizer@2.3.0														X		
+icu_normalizer_data@2.3.0														X		
+icu_properties@2.3.0														X		
+icu_properties_data@2.3.0														X		
 icu_provider@2.4.0														X		
 ident_case@1.0.1		X									X					
 idna@1.1.0		X									X					
@@ -257,10 +257,10 @@ jni-sys-macros@0.4.1		X									X
 jobserver@0.1.36		X									X					
 js-sys@0.3.107		X									X					
 json5@1.3.8											X					
-jsonschema@0.65.0											X					
-jsonschema-graph@0.65.0											X					
-jsonschema-regex@0.65.0											X					
-jsonschema-value@0.65.0											X					
+jsonschema@0.67.0											X					
+jsonschema-graph@0.67.0											X					
+jsonschema-regex@0.67.0											X					
+jsonschema-value@0.67.0											X					
 kiss-classify-vocab@0.9.0		X									X					
 kiss-ops-vocab@0.9.0		X									X					
 kiss-ref-core@0.9.0		X									X					
@@ -302,12 +302,15 @@ miniz_oxide@0.9.1		X									X					X
 mio@1.2.6											X					
 mlmf-awq@0.12.5		X									X					
 mlmf-core@0.12.5		X									X					
+mlmf-core@0.13.1		X									X					
 mlmf-ggml@0.12.5		X									X					
+mlmf-ggml@0.13.1		X									X					
 mlmf-gguf@0.12.5		X									X					
-mlmf-hf-layout@0.12.5		X									X					
+mlmf-gguf@0.13.1		X									X					
+mlmf-hf-layout@0.13.1		X									X					
 mlmf-safetensors@0.12.5		X									X					
 mlmf-source-file@0.12.5		X									X					
-mlmf-source-hub@0.12.5		X									X					
+mlmf-source-hub@0.13.1		X									X					
 mocopr@0.1.0		X									X					
 mocopr-client@0.1.0		X									X					
 mocopr-core@0.1.0		X									X					
@@ -367,10 +370,10 @@ pastey@0.2.3		X									X
 pathdiff@0.2.3		X									X					
 pem@4.0.1											X					
 percent-encoding@2.3.2		X									X					
-persistant@0.29.6		X									X					
-persistant-core@0.29.6		X									X					
-persistant-relational@0.29.6		X									X					
-persistant-sqlx@0.29.6		X									X					
+persistant@0.30.21		X									X					
+persistant-core@0.30.21		X									X					
+persistant-relational@0.30.21		X									X					
+persistant-sqlx@0.30.21		X									X					
 phf@0.13.1											X					
 phf_codegen@0.13.1											X					
 phf_generator@0.13.1											X					
@@ -421,7 +424,7 @@ redox_syscall@0.9.5											X
 redox_users@0.5.3											X					
 ref-cast@1.0.27		X									X					
 ref-cast-impl@1.0.27		X									X					
-referencing@0.65.0											X					
+referencing@0.67.0											X					
 regex@1.13.2		X									X					
 regex-automata@0.4.19		X									X					
 regex-syntax@0.8.12		X									X					
@@ -516,9 +519,9 @@ tempfile@3.27.0		X									X
 tendril@0.5.1		X									X					
 termcolor@1.4.1											X				X	
 thiserror@1.0.69		X									X					
-thiserror@2.0.21		X									X					
+thiserror@2.0.24		X									X					
 thiserror-impl@1.0.69		X									X					
-thiserror-impl@2.0.21		X									X					
+thiserror-impl@2.0.24		X									X					
 thread_local@1.1.10		X									X					
 time@0.3.55		X									X					
 time-core@0.1.9		X									X					
@@ -527,7 +530,7 @@ tiny-keccak@2.0.2							X
 tinystr@0.8.5														X		
 tinyvec@1.13.3		X									X					X
 tokenizers@0.23.2		X														
-tokio@1.54.2											X					
+tokio@1.55.0											X					
 tokio-macros@2.7.2											X					
 tokio-native-tls@0.3.1											X					
 tokio-retry@0.3.2											X					
@@ -587,7 +590,8 @@ utf8-zero@0.8.1		X									X
 utf8_iter@1.1.0		X									X					
 utf8parse@0.2.2		X									X					
 utf_types@1.0.0		X									X					
-uuid@1.29.3		X									X					
+uuid@1.30.0		X									X					
+uuid-rng-internal@1.30.0		X									X					
 uuid-simd@0.8.0											X					
 vcpkg@0.2.15		X									X					
 version_check@0.9.5		X									X					
