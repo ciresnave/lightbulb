@@ -90,11 +90,7 @@ fn run_f32(loaded: &LoadedLlama, dev: &Device) -> (Vec<u32>, Vec<Vec<f32>>) {
 
 /// bf16 decode fed `fed` (teacher forcing); returns the logits after the prefill and after each step, and
 /// whether the decode session's graph holds a FlashAttn node.
-fn run_bf16(
-    loaded: &LoadedLlama,
-    dev: &Device,
-    fed: &[u32],
-) -> (Vec<Vec<f32>>, bool) {
+fn run_bf16(loaded: &LoadedLlama, dev: &Device, fed: &[u32]) -> (Vec<Vec<f32>>, bool) {
     let cfg = &loaded.config;
     let p = prompt();
     let mut cache = KvCache::with_capacity(
@@ -122,7 +118,9 @@ fn run_bf16(
         all.push(l);
         if i == 0 {
             // The first decode token builds the session (`seq_q == 1`); that graph is where the arm is offered.
-            let s = session.as_ref().expect("decode session built on the first decode token");
+            let s = session
+                .as_ref()
+                .expect("decode session built on the first decode token");
             let g = s.graph().read().unwrap();
             flash = format!("{:?}", &*g).contains("FlashAttn");
         }
@@ -149,19 +147,32 @@ fn bf16_contiguous_decode_builds_flashattn_and_agrees_with_f32() {
     eprintln!("step  f32_top1 bf16_top1  max|dlogit|");
     for (i, (a, b)) in f32_logits.iter().zip(&bf_logits).enumerate() {
         assert_eq!(a.len(), b.len(), "vocab size differs at step {i}");
-        let d = a.iter().zip(b).map(|(x, y)| (x - y).abs()).fold(0f32, f32::max);
+        let d = a
+            .iter()
+            .zip(b)
+            .map(|(x, y)| (x - y).abs())
+            .fold(0f32, f32::max);
         let (ta, tb) = (argmax(a), argmax(b));
         eprintln!("{i:>4}  {ta:>8} {tb:>9}  {d:>10.4}");
         agree += usize::from(ta == tb);
         worst = worst.max(d);
     }
     let rate = agree as f64 / f32_logits.len() as f64;
-    eprintln!("top-1 agreement {agree}/{} ({rate:.3}); worst |dlogit| {worst:.4}; flashattn node in graph: {flash}", f32_logits.len());
+    eprintln!(
+        "top-1 agreement {agree}/{} ({rate:.3}); worst |dlogit| {worst:.4}; flashattn node in graph: {flash}",
+        f32_logits.len()
+    );
 
     assert!(
         flash,
         "no FlashAttn node in the bf16 decode session's graph: the arm was not offered, so this run says nothing about it"
     );
-    assert!(rate >= MIN_TOP1_AGREEMENT, "top-1 agreement {rate:.3} < {MIN_TOP1_AGREEMENT}");
-    assert!(worst <= MAX_LOGIT_DIFF, "worst logit difference {worst} > {MAX_LOGIT_DIFF}");
+    assert!(
+        rate >= MIN_TOP1_AGREEMENT,
+        "top-1 agreement {rate:.3} < {MIN_TOP1_AGREEMENT}"
+    );
+    assert!(
+        worst <= MAX_LOGIT_DIFF,
+        "worst logit difference {worst} > {MAX_LOGIT_DIFF}"
+    );
 }
