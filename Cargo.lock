@@ -3569,7 +3569,7 @@ dependencies = [
 
 [[package]]
 name = "lightbulb"
-version = "0.47.7"
+version = "0.48.0"
 dependencies = [
  "ahash",
  "anyhow",

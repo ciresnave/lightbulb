@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.48.0 — **BREAKING**: `persistant` 0.30; dependency bumps; FlashAttn decode parity test
+
+The public field `pg_backend: Option<persistant_sqlx::PgBackend>` now takes the `persistant-sqlx` 0.30 type. Also bumped: `mlmf-*` 0.13, `jsonschema` 0.67, `persistant` and `persistant-relational` 0.30, `kiss-ref-core` and `kiss-ops-vocab` 0.10, `httpant-client` 0.10, the whole `baracuda` family to alpha.313 (moving the driver alone did not compile under `fuel-cuda`), and `tokio`, `uuid` and `thiserror`. `tokenizers` 1.0 is held for its own port. New `tests/gpu_flashattn_decode_parity.rs` compares bf16 decode with f32 on CUDA (ROADMAP C2). Verified locally: the clippy gate, `cargo test` without the two live-server load tests (1277 passed), `cargo check --features fuel-cuda --all-targets`, `cargo deny`.
+
 ## 0.47.7 — ignored-test disposition: `SemanticSearch::with_query_embedder`, served-driver bench example
 
 Every remaining `#[ignore]` now has a disposition (ROADMAP C1c1..C1c8). `SemanticSearch::with_query_embedder` (new) lets `test_semantic_search_score_threshold` run with a deterministic embedder, so that test is no longer ignored. `bench_served_driver_steps` became `examples/served_driver_bench.rs` over a `#[doc(hidden)]` `served_driver_step_timings`. `quantized_llama_gguf_serves_a_coherent_completion` was re-measured at Fuel 0.101.1 and passes (137 s); its stale ignore text is corrected. `selfhosted.yml` gains a step that runs the four model-dependent ignored lib tests and asserts four passed; the PostgreSQL step in `ci.yml` asserts `1 passed`. The `#[ignore]` count is 69. Verified locally: `scripts/clippy_gate.py`, `cargo doc`, and the lib suite (1031 passed, 0 failed, 5 ignored).
