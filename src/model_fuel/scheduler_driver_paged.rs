@@ -13,6 +13,7 @@
 //! gate still builds this file without that feature enabled.
 #![allow(dead_code)]
 
+use crate::tokenizer_ext::TokenizerExt;
 use std::collections::HashMap;
 
 use fuel::Device;
@@ -1343,6 +1344,7 @@ mod tests {
 mod real_checkpoint_batching {
     use super::*;
     use crate::engine::scheduled_runner::SchedulerDriver;
+    use crate::tokenizer_ext::TokenizerExt;
 
     const MAX_NEW: usize = 16;
 
@@ -1434,21 +1436,13 @@ mod real_checkpoint_batching {
         };
         match crate::model_fuel::loader_gguf_qwen3::load_quantized_qwen3_gguf(&path) {
             Ok(m) => check(&m.model, |text| {
-                m.tokenizer
-                    .encode(text, true)
-                    .expect("encode")
-                    .get_ids()
-                    .to_vec()
+                m.tokenizer.ids(text, true).expect("encode")
             }),
             Err(qwen3) => {
                 let m = crate::model_fuel::loader_gguf::load_quantized_llama_gguf(&path)
                     .unwrap_or_else(|llama| panic!("not qwen3 ({qwen3}) or llama ({llama})"));
                 check(&m.model, |text| {
-                    m.tokenizer
-                        .encode(text, true)
-                        .expect("encode")
-                        .get_ids()
-                        .to_vec()
+                    m.tokenizer.ids(text, true).expect("encode")
                 });
             }
         }
@@ -1472,10 +1466,8 @@ pub fn served_driver_step_timings(
     let text = "The quick brown fox jumps over the lazy dog. ".repeat(6);
     let ids: Vec<u32> = loaded
         .tokenizer
-        .encode(text, false)
-        .map_err(|e| anyhow::anyhow!("tokenizing the bench prompt: {e}"))?
-        .get_ids()
-        .to_vec();
+        .ids(&text, false)
+        .map_err(|e| anyhow::anyhow!("tokenizing the bench prompt: {e}"))?;
     let mut d = FuelPagedSchedulerDriver::new(
         &loaded.model,
         KvBudget {

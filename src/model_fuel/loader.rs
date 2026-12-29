@@ -239,7 +239,7 @@ pub fn load_llama_from_dir(dir: &Path) -> Result<LoadedLlama> {
         .map_err(|e| anyhow::anyhow!("building LlamaWeights: {e:?}"))?;
 
     let tokenizer_path = dir.join("tokenizer.json");
-    let tokenizer = tokenizers::Tokenizer::from_file(&tokenizer_path)
+    let tokenizer = tokenizers::from_file(&tokenizer_path)
         .map_err(|e| anyhow::anyhow!("loading {}: {e}", tokenizer_path.display()))?;
     if full.eos_token_id.is_none() {
         tracing::warn!(

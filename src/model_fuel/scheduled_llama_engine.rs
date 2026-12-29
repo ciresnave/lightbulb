@@ -37,6 +37,7 @@
 //! is `pub`).
 #![allow(dead_code)]
 
+use crate::tokenizer_ext::TokenizerExt;
 use std::path::Path;
 use std::sync::mpsc::Receiver;
 
@@ -868,13 +869,12 @@ fn run_batched<'m, M: fuel_inference::multi_session::PagedDecodeModel>(
         ctrl_rx,
         move |text, add_special| {
             encode_tokenizer
-                .encode(text, add_special)
+                .ids(text, add_special)
                 .map_err(|e| anyhow::anyhow!("tokenizing: {e}"))
-                .map(|enc| enc.get_ids().to_vec())
         },
         move |tokens, skip_special| {
             tokenizer
-                .decode(tokens, skip_special)
+                .text(tokens, skip_special)
                 .map_err(|e| anyhow::anyhow!("detokenizing: {e}"))
         },
     );

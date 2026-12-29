@@ -19,6 +19,7 @@ mod parser;
 
 use anyhow::{Context, Result, bail};
 use memmap2::Mmap;
+use serde_json::json;
 use std::collections::HashMap;
 use std::fs::File;
 use std::path::Path;
@@ -91,7 +92,7 @@ struct VocabAndMerges {
     /// The raw token list. Callers need it to resolve
     /// `tokenizer.ggml.*_token_id` indices back into token strings.
     tokens: Vec<String>,
-    vocab: tokenizers::models::bpe::Vocab,
+    vocab: Vocab,
     /// `None` when the file declares no `tokenizer.ggml.merges`.
     merges: Option<Vec<(String, String)>>,
 }
@@ -564,16 +565,6 @@ impl Content {
     /// same numbers.** Recovering the merges is a different thing entirely, and
     /// is what `derive_merges` does.
     pub fn extract_tokenizer(&self) -> Result<tokenizers::Tokenizer> {
-        use tokenizers::{
-            AddedToken, Tokenizer,
-            decoders::{
-                byte_fallback::ByteFallback, fuse::Fuse, sequence::Sequence as DecoderSequence,
-                strip::Strip,
-            },
-            models::bpe::BPE,
-            normalizers::{Prepend, Replace, Sequence as NormalizerSequence},
-        };
-
         const SPM: &str = "llama";
         const BPE_KIND: &str = "gpt2";
         let model_kind = self
@@ -633,53 +624,18 @@ impl Content {
             }
         };
 
-        let bpe = BPE::builder()
-            .vocab_and_merges(vocab, merges)
-            // Load-bearing: without it every byte with no vocab entry becomes
-            // UNK. That is what turned each newline in a chat prompt into id 0.
-            .byte_fallback(true)
-            .build()
-            .map_err(|e| anyhow::anyhow!("building BPE from GGUF vocab and merges: {e}"))?;
-
-        let mut tokenizer = Tokenizer::new(bpe);
-
-        // Mirrors the reference tokenizer.json: Prepend then " " -> U+2581, and
-        // NO pre-tokenizer. The old code's `Metaspace` pre-tokenizer was a
-        // different mechanism reaching a similar-looking result.
-        let replace_space = Replace::new(" ", "\u{2581}")
-            .map_err(|e| anyhow::anyhow!("building the space normalizer: {e}"))?;
-        tokenizer
-            .with_normalizer(Some(NormalizerSequence::new(vec![
-                Prepend::new("\u{2581}".to_string()).into(),
-                replace_space.into(),
-            ])))
-            .map_err(|e| anyhow::anyhow!("setting the GGUF tokenizer normalizer: {e}"))?;
-        tokenizer.with_pre_tokenizer(None::<tokenizers::pre_tokenizers::PreTokenizerWrapper>);
-
-        let replace_back = Replace::new("\u{2581}", " ")
-            .map_err(|e| anyhow::anyhow!("building the space decoder: {e}"))?;
-        tokenizer.with_decoder(Some(DecoderSequence::new(vec![
-            replace_back.into(),
-            ByteFallback::default().into(),
-            Fuse::new().into(),
-            Strip::new(' ', 1, 0).into(),
-        ])));
-
         // Control tokens must be registered or they tokenize as ordinary text:
         // the EOS marker would become its individual characters.
         let unk_id = self.token_id("tokenizer.ggml.unknown_token_id");
         let bos_id = self.token_id("tokenizer.ggml.bos_token_id");
         let eos_id = self.token_id("tokenizer.ggml.eos_token_id");
-        let specials: Vec<AddedToken> = [unk_id, bos_id, eos_id]
+        let mut added = AddedTokens::default();
+        for t in [unk_id, bos_id, eos_id]
             .iter()
             .flatten()
             .filter_map(|&id| tokens.get(id as usize))
-            .map(|t| AddedToken::from(t.clone(), true))
-            .collect();
-        if !specials.is_empty() {
-            tokenizer
-                .add_special_tokens(specials)
-                .map_err(|e| anyhow::anyhow!("registering the GGUF special tokens: {e}"))?;
+        {
+            added.special(t);
         }
 
         // `tokenizer.ggml.add_bos_token` is a real per-model field and it
@@ -718,9 +674,29 @@ impl Content {
         // construction inside `if add_bos`, so a checkpoint asking for EOS and
         // not BOS got NO post-processor at all — there was nowhere for an EOS to
         // go even once the key was read. Reading the key is only half the fix.
-        set_post_processor(&mut tokenizer, prefix, suffix)?;
-
-        Ok(tokenizer)
+        // Mirrors the reference tokenizer.json: Prepend then " " -> U+2581, and
+        // NO pre-tokenizer. The old code's `Metaspace` pre-tokenizer was a
+        // different mechanism reaching a similar-looking result.
+        build_tokenizer(TokenizerParts {
+            normalizer: json!({"type": "Sequence", "normalizers": [
+                {"type": "Prepend", "prepend": "\u{2581}"},
+                {"type": "Replace", "pattern": {"String": " "}, "content": "\u{2581}"},
+            ]}),
+            pre_tokenizer: serde_json::Value::Null,
+            post_processor: post_processor_json(prefix, suffix),
+            decoder: json!({"type": "Sequence", "decoders": [
+                {"type": "Replace", "pattern": {"String": "\u{2581}"}, "content": " "},
+                {"type": "ByteFallback"},
+                {"type": "Fuse"},
+                {"type": "Strip", "content": " ", "start": 1, "stop": 0},
+            ]}),
+            added,
+            vocab,
+            merges,
+            // Load-bearing: without it every byte with no vocab entry becomes
+            // UNK. That is what turned each newline in a chat prompt into id 0.
+            byte_fallback: true,
+        })
     }
 
     /// Rebuild a BYTE-LEVEL BPE tokenizer (`tokenizer.ggml.model == "gpt2"`).
@@ -743,11 +719,6 @@ impl Content {
     /// So [`Self::bpe_pre_tokenizer`] is a table of rules that have been
     /// VERIFIED against a reference, and anything absent from it is refused.
     fn extract_byte_level_bpe_tokenizer(&self) -> Result<tokenizers::Tokenizer> {
-        use tokenizers::{
-            AddedToken, Tokenizer, decoders::byte_level::ByteLevel as ByteLevelDecoder,
-            models::bpe::BPE,
-        };
-
         let pre = self
             .metadata()
             .get("tokenizer.ggml.pre")
@@ -777,42 +748,19 @@ impl Content {
             "GGUF declares a `gpt2` tokenizer but carries no tokenizer.ggml.merges; byte-level BPE cannot be rebuilt without them",
         )?;
 
-        let bpe = BPE::builder()
-            .vocab_and_merges(vocab, merges)
-            // FALSE, deliberately, and the opposite of the SPM path. Byte-level
-            // BPE maps every byte into the vocab through GPT-2's byte-to-unicode
-            // table, so there is no unrepresentable byte for a fallback to
-            // catch. The reference `tokenizer.json` for this family agrees:
-            // `byte_fallback: false`, `unk_token: null`.
-            .byte_fallback(false)
-            .build()
-            .map_err(|e| {
-                anyhow::anyhow!("building byte-level BPE from GGUF vocab and merges: {e}")
-            })?;
-
-        let mut tokenizer = Tokenizer::new(bpe);
         // The checkpoint's own declared normalizer and pre-tokenizer. Most are
         // `null`; `qwen2` declares NFC, and the SPM path's Prepend + U+2581
         // substitution would corrupt byte-level input for all of them.
-        let normalizer: Option<tokenizers::normalizers::NormalizerWrapper> =
-            serde_json::from_str(norm_json).map_err(|e| {
-                anyhow::anyhow!(
-                    "the recorded normalizer for tokenizer.ggml.pre={pre:?} is not valid JSON: {e}"
-                )
-            })?;
-        tokenizer
-            .with_normalizer(normalizer)
-            .map_err(|e| anyhow::anyhow!("setting the GGUF tokenizer normalizer: {e}"))?;
-        let pre_tokenizer: tokenizers::pre_tokenizers::PreTokenizerWrapper = serde_json::from_str(
-            pre_json,
-        )
-        .map_err(|e| {
+        let normalizer: serde_json::Value = serde_json::from_str(norm_json).map_err(|e| {
+            anyhow::anyhow!(
+                "the recorded normalizer for tokenizer.ggml.pre={pre:?} is not valid JSON: {e}"
+            )
+        })?;
+        let pre_tokenizer: serde_json::Value = serde_json::from_str(pre_json).map_err(|e| {
             anyhow::anyhow!(
                 "the recorded pre-tokenizer for tokenizer.ggml.pre={pre:?} is not valid JSON: {e}"
             )
         })?;
-        tokenizer.with_pre_tokenizer(Some(pre_tokenizer));
-        tokenizer.with_decoder(Some(ByteLevelDecoder::default()));
 
         // EVERY control token must be registered, not just the four named ids.
         //
@@ -827,8 +775,7 @@ impl Content {
         //
         // `tokenizer.ggml.token_type` carries the answer per token:
         // 1 NORMAL, 2 UNKNOWN, 3 CONTROL, 4 USER_DEFINED, 5 UNUSED, 6 BYTE.
-        let mut specials: Vec<AddedToken> = Vec::new();
-        let mut user_defined: Vec<AddedToken> = Vec::new();
+        let mut added = AddedTokens::default();
         let types = self.token_types();
         if types.len() == tokens.len() {
             for (id, ty) in types.iter().enumerate() {
@@ -839,9 +786,9 @@ impl Content {
                         // matched whole, and kept by a decode that skips special
                         // tokens, which the reply parsers depend on.
                         if pre == "laguna" && *ty == 4 {
-                            user_defined.push(AddedToken::from(t.clone(), false).normalized(false));
+                            added.user_defined(t);
                         } else {
-                            specials.push(AddedToken::from(t.clone(), true));
+                            added.special(t);
                         }
                     }
                 }
@@ -856,20 +803,8 @@ impl Content {
             "tokenizer.ggml.padding_token_id",
         ] {
             if let Some(t) = self.token_id(key).and_then(|id| tokens.get(id as usize)) {
-                if !specials.iter().any(|a| a.content == *t) {
-                    specials.push(AddedToken::from(t.clone(), true));
-                }
+                added.special(t);
             }
-        }
-        if !specials.is_empty() {
-            tokenizer
-                .add_special_tokens(specials)
-                .map_err(|e| anyhow::anyhow!("registering the GGUF special tokens: {e}"))?;
-        }
-        if !user_defined.is_empty() {
-            tokenizer
-                .add_tokens(user_defined)
-                .map_err(|e| anyhow::anyhow!("registering the GGUF user-defined tokens: {e}"))?;
         }
 
         // BOS and EOS as the GGUF declares them. When `add_bos_token` is absent the
@@ -884,13 +819,25 @@ impl Content {
         let add_bos =
             flag("tokenizer.ggml.add_bos_token").unwrap_or(matches!(pre, "llama-bpe" | "laguna"));
         let add_eos = flag("tokenizer.ggml.add_eos_token").unwrap_or(false);
-        set_post_processor(
-            &mut tokenizer,
-            named("tokenizer.ggml.bos_token_id").filter(|_| add_bos),
-            named("tokenizer.ggml.eos_token_id").filter(|_| add_eos),
-        )?;
-
-        Ok(tokenizer)
+        build_tokenizer(TokenizerParts {
+            normalizer,
+            pre_tokenizer,
+            post_processor: post_processor_json(
+                named("tokenizer.ggml.bos_token_id").filter(|_| add_bos),
+                named("tokenizer.ggml.eos_token_id").filter(|_| add_eos),
+            ),
+            decoder: json!({"type": "ByteLevel", "add_prefix_space": true,
+                "trim_offsets": true, "use_regex": true}),
+            added,
+            vocab,
+            merges,
+            // FALSE, deliberately, and the opposite of the SPM path. Byte-level
+            // BPE maps every byte into the vocab through GPT-2's byte-to-unicode
+            // table, so there is no unrepresentable byte for a fallback to
+            // catch. The reference `tokenizer.json` for this family agrees:
+            // `byte_fallback: false`, `unk_token: null`.
+            byte_fallback: false,
+        })
     }
 
     /// The vocab and merge list, parsed once for both tokenizer families.
@@ -905,11 +852,7 @@ impl Content {
     fn vocab_and_merges(
         &self,
         missing_merges: &'static str,
-    ) -> Result<(
-        Vec<String>,
-        tokenizers::models::bpe::Vocab,
-        Vec<(String, String)>,
-    )> {
+    ) -> Result<(Vec<String>, Vocab, Vec<(String, String)>)> {
         let tokens = self
             .get_metadata_string_array("tokenizer.ggml.tokens")
             .context("Missing tokenizer.ggml.tokens in GGUF metadata")?;
@@ -917,7 +860,7 @@ impl Content {
             .get_metadata_string_array("tokenizer.ggml.merges")
             .context(missing_merges)?;
 
-        let vocab: tokenizers::models::bpe::Vocab = tokens
+        let vocab: Vocab = tokens
             .iter()
             .enumerate()
             .map(|(id, t)| (t.clone(), id as u32))
@@ -945,7 +888,7 @@ impl Content {
         let tokens = self
             .get_metadata_string_array("tokenizer.ggml.tokens")
             .context("Missing tokenizer.ggml.tokens in GGUF metadata")?;
-        let vocab: tokenizers::models::bpe::Vocab = tokens
+        let vocab: Vocab = tokens
             .iter()
             .enumerate()
             .map(|(id, t)| (t.clone(), id as u32))
@@ -1469,24 +1412,118 @@ fn post_processor_spec(
     Some((template, specials))
 }
 
-/// Set the BOS/EOS post-processor [`post_processor_spec`] describes, if any.
-fn set_post_processor(
-    tokenizer: &mut tokenizers::Tokenizer,
+/// A vocabulary as `tokenizer.json` writes it: token string to id.
+type Vocab = HashMap<String, u32>;
+
+/// The `added_tokens` of a `tokenizer.json`, without repeats.
+#[derive(Default)]
+struct AddedTokens(Vec<(String, bool)>);
+
+impl AddedTokens {
+    /// A control token: matched whole, dropped by a decode that skips special tokens.
+    fn special(&mut self, content: &str) {
+        self.push(content, true);
+    }
+
+    /// Matched whole on the raw text, and kept by every decode.
+    fn user_defined(&mut self, content: &str) {
+        self.push(content, false);
+    }
+
+    fn push(&mut self, content: &str, special: bool) {
+        if !self.0.iter().any(|(c, _)| c == content) {
+            self.0.push((content.to_string(), special));
+        }
+    }
+}
+
+/// What differs between the two GGUF tokenizer families.
+struct TokenizerParts {
+    normalizer: serde_json::Value,
+    pre_tokenizer: serde_json::Value,
+    post_processor: serde_json::Value,
+    decoder: serde_json::Value,
+    added: AddedTokens,
+    vocab: Vocab,
+    merges: Vec<(String, String)>,
+    byte_fallback: bool,
+}
+
+/// Load a BPE tokenizer from the `tokenizer.json` these parts describe.
+fn build_tokenizer(parts: TokenizerParts) -> Result<tokenizers::Tokenizer> {
+    // Special tokens first, then the user-defined ones: ids of tokens the
+    // vocabulary lacks follow this order.
+    let mut added = parts.added.0;
+    added.sort_by_key(|(_, special)| !special);
+    let added: Vec<serde_json::Value> = added
+        .into_iter()
+        .map(|(content, special)| {
+            let id = parts.vocab.get(&content).copied().unwrap_or_default();
+            json!({"id": id, "content": content, "single_word": false, "lstrip": false,
+                "rstrip": false, "normalized": false, "special": special})
+        })
+        .collect();
+    let document = json!({
+        "version": "1.0",
+        "truncation": null,
+        "padding": null,
+        "added_tokens": added,
+        "normalizer": parts.normalizer,
+        "pre_tokenizer": parts.pre_tokenizer,
+        "post_processor": parts.post_processor,
+        "decoder": parts.decoder,
+        "model": {
+            "type": "BPE",
+            "dropout": null,
+            "unk_token": null,
+            "continuing_subword_prefix": null,
+            "end_of_word_suffix": null,
+            "fuse_unk": false,
+            "byte_fallback": parts.byte_fallback,
+            "ignore_merges": false,
+            "vocab": parts.vocab,
+            "merges": parts.merges,
+        },
+    });
+    tokenizers::from_str(&document.to_string())
+        .map_err(|e| anyhow::anyhow!("building the tokenizer from GGUF metadata: {e}"))
+}
+
+/// The BOS/EOS post-processor [`post_processor_spec`] describes, or `null`.
+fn post_processor_json(
     prefix: Option<(String, u32)>,
     suffix: Option<(String, u32)>,
-) -> Result<()> {
-    use tokenizers::processors::template::TemplateProcessing;
+) -> serde_json::Value {
     let Some((template, specials)) = post_processor_spec(prefix, suffix) else {
-        return Ok(());
+        return serde_json::Value::Null;
     };
-    let processor = TemplateProcessing::builder()
-        .try_single(template)
-        .map_err(|e| anyhow::anyhow!("building the BOS/EOS post-processor: {e}"))?
-        .special_tokens(specials)
-        .build()
-        .map_err(|e| anyhow::anyhow!("building the BOS/EOS post-processor: {e}"))?;
-    tokenizer.with_post_processor(Some(processor));
-    Ok(())
+    let single: Vec<serde_json::Value> = template
+        .split(' ')
+        .map(|piece| {
+            let name = piece.rsplit_once(':').map_or(piece, |(name, _)| name);
+            if name == "$A" {
+                json!({"Sequence": {"id": "A", "type_id": 0}})
+            } else {
+                json!({"SpecialToken": {"id": name, "type_id": 0}})
+            }
+        })
+        .collect();
+    let special_tokens: serde_json::Map<String, serde_json::Value> = specials
+        .into_iter()
+        .map(|(t, id)| {
+            let entry = json!({"id": t, "ids": [id], "tokens": [t]});
+            (t, entry)
+        })
+        .collect();
+    json!({
+        "type": "TemplateProcessing",
+        "single": single,
+        "pair": [
+            {"Sequence": {"id": "A", "type_id": 0}},
+            {"Sequence": {"id": "B", "type_id": 1}},
+        ],
+        "special_tokens": special_tokens,
+    })
 }
 
 #[cfg(test)]
@@ -2224,6 +2261,7 @@ mod metadata_accessor_tests {
 #[cfg(test)]
 mod architecture_gate_tests {
     use super::{GgufArchitecture, Value, detect_architecture, require_llama_architecture};
+    use crate::tokenizer_ext::TokenizerExt;
     use std::collections::HashMap;
 
     fn declaring(arch: &str) -> HashMap<String, Value> {
@@ -2369,18 +2407,18 @@ mod architecture_gate_tests {
                 .expect("tokenizer")
         };
         let ids = |t: &tokenizers::Tokenizer, text: &str, special: bool| {
-            t.encode(text, special).expect("encode").get_ids().to_vec()
+            t.ids(text, special).expect("encode")
         };
 
         let laguna = build("laguna");
         assert_eq!(ids(&laguna, "a \nb", false), [0, 2, 3, 1]);
         assert_eq!(ids(&laguna, "<think><end>", false), [6, 7]);
-        assert_eq!(laguna.decode(&[6, 7], true).expect("decode"), "<think>");
+        assert_eq!(laguna.text(&[6, 7], true).expect("decode"), "<think>");
         assert_eq!(ids(&laguna, "a", true), [5, 0]);
 
         let qwen2 = build("qwen2");
         assert_eq!(ids(&qwen2, "a \nb", false), [0, 4, 1]);
-        assert_eq!(qwen2.decode(&[6, 7], true).expect("decode"), "");
+        assert_eq!(qwen2.text(&[6, 7], true).expect("decode"), "");
         assert_eq!(ids(&qwen2, "a", true), [0]);
     }
 
@@ -2412,7 +2450,7 @@ mod architecture_gate_tests {
                 .expect("read")
                 .extract_tokenizer()
                 .expect("tokenizer");
-            t.encode("a", true).expect("encode").get_ids().to_vec()
+            t.ids("a", true).expect("encode")
         };
 
         assert_eq!(ids("llama-bpe", None, None), [1, 0]);
@@ -2611,6 +2649,7 @@ mod architecture_gate_tests {
 #[cfg(test)]
 mod spm_derivation_tests {
     use super::*;
+    use crate::tokenizer_ext::TokenizerExt;
 
     /// The prompt the reference fidelity gate uses, so a divergence here is
     /// comparable to one there.
@@ -3162,9 +3201,9 @@ mod spm_derivation_tests {
         // few inputs through it so the success is a reading, not a constructor
         // that happened to return Ok.
         for probe in ["hello", "\u{4E2D}\u{6587}", "a b c", "123"] {
-            let enc = tk.encode(probe, false).expect("encode");
+            let ids = tk.ids(probe, false).expect("encode");
             assert!(
-                !enc.get_ids().is_empty(),
+                !ids.is_empty(),
                 "{probe:?} encoded to nothing, so the tokenizer is not usable"
             );
         }
@@ -3530,13 +3569,13 @@ mod spm_derivation_tests {
         let mut out = Vec::new();
         for inp in inputs {
             for add_special in [false, true] {
-                let a = a_tk.encode(inp.as_str(), add_special).expect("encode a");
-                let b = b_tk.encode(inp.as_str(), add_special).expect("encode b");
-                if a.get_ids() != b.get_ids() {
+                let a = a_tk.ids(inp.as_str(), add_special).expect("encode a");
+                let b = b_tk.ids(inp.as_str(), add_special).expect("encode b");
+                if a != b {
                     out.push(format!(
                         "{inp:?} (add_special={add_special}) a {:?} b {:?}",
-                        a.get_tokens(),
-                        b.get_tokens()
+                        a.iter().map(|&i| a_tk.id_to_token(i)).collect::<Vec<_>>(),
+                        b.iter().map(|&i| b_tk.id_to_token(i)).collect::<Vec<_>>()
                     ));
                 }
             }
@@ -3571,11 +3610,7 @@ mod spm_derivation_tests {
         // CONTROL: the oracle still produces the established figure.
         let oracle_tk = tiny_c.extract_tokenizer().expect("tinyllama rebuilds");
         assert_eq!(
-            oracle_tk
-                .encode(PROMPT, false)
-                .expect("oracle encode")
-                .get_ids()
-                .len(),
+            oracle_tk.ids(PROMPT, false).expect("oracle encode").len(),
             22,
             "the oracle no longer produces 22 ids, so there is no baseline"
         );
@@ -3635,6 +3670,7 @@ mod spm_derivation_tests {
 #[cfg(test)]
 mod bpe_spec_tests {
     use super::*;
+    use crate::tokenizer_ext::TokenizerExt;
 
     /// Every allowlisted `tokenizer.ggml.pre` has a spec, and every spec is
     /// valid JSON that `tokenizers` accepts.
@@ -3651,11 +3687,21 @@ mod bpe_spec_tests {
             let (pre_json, norm_json) = Content::bpe_pre_tokenizer(pre)
                 .unwrap_or_else(|| panic!("{pre:?} is listed as verified but has no spec"));
 
-            serde_json::from_str::<tokenizers::pre_tokenizers::PreTokenizerWrapper>(pre_json)
-                .unwrap_or_else(|e| panic!("pre-tokenizer spec for {pre:?} does not parse: {e}"));
-
-            serde_json::from_str::<Option<tokenizers::normalizers::NormalizerWrapper>>(norm_json)
-                .unwrap_or_else(|e| panic!("normalizer spec for {pre:?} does not parse: {e}"));
+            let parse = |json: &str, what: &str| -> serde_json::Value {
+                serde_json::from_str(json)
+                    .unwrap_or_else(|e| panic!("{what} spec for {pre:?} is not JSON: {e}"))
+            };
+            build_tokenizer(TokenizerParts {
+                normalizer: parse(norm_json, "normalizer"),
+                pre_tokenizer: parse(pre_json, "pre-tokenizer"),
+                post_processor: serde_json::Value::Null,
+                decoder: serde_json::Value::Null,
+                added: AddedTokens::default(),
+                vocab: Vocab::from([("a".to_string(), 0)]),
+                merges: Vec::new(),
+                byte_fallback: false,
+            })
+            .unwrap_or_else(|e| panic!("tokenizer for {pre:?} does not load: {e:#}"));
         }
     }
 
@@ -3669,34 +3715,39 @@ mod bpe_spec_tests {
     /// this, "the table has two entries" would pass if they were the same rule.
     #[test]
     fn qwen35_and_qwen2_split_a_combining_mark_differently() {
-        use tokenizers::tokenizer::{PreTokenizedString, PreTokenizer};
-
-        fn pieces(pre: &str, text: &str) -> Vec<String> {
+        // A vocabulary of one unknown token: every piece the rule splits off
+        // encodes to at least one id, so the two rules differ in id count.
+        fn pieces(pre: &str, text: &str) -> usize {
             let (pre_json, _) = Content::bpe_pre_tokenizer(pre).expect("spec");
-            let tok: tokenizers::pre_tokenizers::PreTokenizerWrapper =
-                serde_json::from_str(pre_json).expect("parse");
-            let mut p = PreTokenizedString::from(text);
-            tok.pre_tokenize(&mut p).expect("pre_tokenize");
-            p.get_splits(
-                tokenizers::OffsetReferential::Original,
-                tokenizers::OffsetType::Byte,
-            )
-            .into_iter()
-            .map(|(s, _, _)| s.to_string())
-            .collect()
+            // The splitting step alone: the byte-level step after it needs a BPE model.
+            let spec: serde_json::Value = serde_json::from_str(pre_json).expect("parse");
+            let split = spec["pretokenizers"][0].clone();
+            assert_eq!(
+                split["type"], "Split",
+                "{pre} no longer starts with its split rule"
+            );
+            let document = json!({
+                "version": "1.0",
+                "truncation": null,
+                "padding": null,
+                "added_tokens": [],
+                "normalizer": null,
+                "pre_tokenizer": split,
+                "post_processor": null,
+                "decoder": null,
+                "model": {"type": "WordLevel", "vocab": {"<unk>": 0}, "unk_token": "<unk>"},
+            });
+            let tok = tokenizers::from_str(&document.to_string()).expect("load");
+            tok.ids(text, false).expect("encode").len()
         }
 
         // "hindi" in Devanagari: consonants joined by vowel signs (category M).
         let text = "\u{939}\u{93f}\u{928}\u{94d}\u{926}\u{940}";
         let q35 = pieces("qwen35", text);
         let q2 = pieces("qwen2", text);
-        assert_ne!(
-            q35, q2,
-            "the two rules must split a combining mark differently"
-        );
         assert!(
-            q35.len() < q2.len(),
-            "qwen35 keeps the marks in the word: {q35:?} vs {q2:?}"
+            q35 < q2,
+            "qwen35 keeps the marks in the word: {q35} pieces vs {q2}"
         );
     }
 

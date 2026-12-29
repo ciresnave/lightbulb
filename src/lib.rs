@@ -54,6 +54,7 @@ mod acme_issue; // ACME certificate issuance (HTTP-01)
 mod acme_renew; // ACME renewal and the swappable server certificate
 pub mod test_notice;
 pub mod tls; // TLS certificate management
+pub mod tokenizer_ext; // The encode/decode calls, over tokenizers 1.x
 pub mod tools; // Tool registry with capability detection (M5.6)
 
 /// Encode and decode using a local tokenizer.json (CPU-only, offline)
@@ -61,14 +62,13 @@ pub fn encode_decode_with_tokenizer(
     tokenizer_json: &str,
     text: &str,
 ) -> anyhow::Result<(Vec<u32>, String)> {
-    use tokenizers::Tokenizer;
-    let tok = Tokenizer::from_file(tokenizer_json).map_err(|e| anyhow::anyhow!(e.to_string()))?;
-    let enc = tok
-        .encode(text, true)
+    use tokenizer_ext::TokenizerExt;
+    let tok = tokenizers::from_file(tokenizer_json).map_err(|e| anyhow::anyhow!(e.to_string()))?;
+    let ids = tok
+        .ids(text, true)
         .map_err(|e| anyhow::anyhow!(e.to_string()))?;
-    let ids: Vec<u32> = enc.get_ids().to_vec();
     let decoded = tok
-        .decode(&ids, true)
+        .text(&ids, true)
         .map_err(|e| anyhow::anyhow!(e.to_string()))?;
     Ok((ids, decoded))
 }

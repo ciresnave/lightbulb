@@ -8,6 +8,7 @@
 //! NOT yet proven against reference vectors: that gate needs the checkpoint and sentence-transformers output
 //! (ROADMAP F3). Until it exists, the pooling arithmetic and the spec row are tested; the model forward is not.
 
+use crate::tokenizer_ext::TokenizerExt;
 use std::path::Path;
 
 use fuel_transformers::models::lazy_nomic_bert::{
@@ -144,7 +145,7 @@ impl NomicEmbedder {
             .map_err(|e| anyhow::anyhow!("mapping model.safetensors: {e:?}"))?;
         let weights = NomicBertWeights::load_from_mmapped(&st, &cfg)
             .map_err(|e| anyhow::anyhow!("loading nomic-bert weights: {e:?}"))?;
-        let tokenizer = Tokenizer::from_file(dir.join("tokenizer.json"))
+        let tokenizer = tokenizers::from_file(dir.join("tokenizer.json"))
             .map_err(|e| anyhow::anyhow!("loading tokenizer.json: {e}"))?;
         Ok(Self {
             model: NomicBertModel {
@@ -242,9 +243,9 @@ impl NomicEmbedder {
     fn token_ids(&self, text: &str) -> Result<Vec<u32>, EmbeddingError> {
         let enc = self
             .tokenizer
-            .encode(text, true)
+            .ids(text, true)
             .map_err(|e| bad("input", format!("tokenizing: {e}")))?;
-        Ok(enc.get_ids().to_vec())
+        Ok(enc)
     }
 }
 

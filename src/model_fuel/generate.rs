@@ -188,6 +188,7 @@ pub fn generate_greedy(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tokenizer_ext::TokenizerExt;
 
     #[test]
     fn try_argmax_refuses_nan_wherever_it_sits() {
@@ -266,24 +267,22 @@ mod tests {
             return Ok(());
         };
 
-        let tok = tokenizers::Tokenizer::from_file(dir.join("tokenizer.json"))
+        let tok = tokenizers::from_file(dir.join("tokenizer.json"))
             .map_err(|e| anyhow::anyhow!("tokenizer: {e}"))?;
 
         let loaded = super::super::loader::load_llama_from_dir(&dir)?;
 
         let prompt = "The capital of France is";
         let prompt_ids: Vec<u32> = tok
-            .encode(prompt, true)
-            .map_err(|e| anyhow::anyhow!("encode: {e}"))?
-            .get_ids()
-            .to_vec();
+            .ids(prompt, true)
+            .map_err(|e| anyhow::anyhow!("encode: {e}"))?;
 
         let started = std::time::Instant::now();
         let generated = generate_greedy(&loaded, &prompt_ids, 6, Some(2))?;
         let elapsed = started.elapsed();
 
         let text = tok
-            .decode(&generated, true)
+            .text(&generated, true)
             .map_err(|e| anyhow::anyhow!("decode: {e}"))?;
 
         eprintln!("prompt:    {prompt:?}");
