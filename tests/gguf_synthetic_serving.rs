@@ -17,6 +17,7 @@ use tower::ServiceExt;
 use lightbulb::api::{ApiConfig, AppState};
 use lightbulb::engine::{MemoryAwareConfig, MemoryAwareScheduler};
 use lightbulb::model_fuel::model_runner::ModelRunner;
+use lightbulb::tokenizer_ext::TokenizerExt;
 
 #[path = "support/gguf.rs"]
 #[allow(dead_code)]
@@ -307,7 +308,7 @@ async fn the_ggufs_chat_template_reaches_the_prompt_on_both_paths() {
         .expect("reading the gguf")
         .extract_tokenizer()
         .expect("rebuilding the tokenizer from the file");
-    let count = |text: &str| tokenizer.encode(text, false).expect("encoding").len() as u64;
+    let count = |text: &str| tokenizer.ids(text, false).expect("encoding").len() as u64;
     let resolved = lightbulb::api::chat_template::resolve_for_serving(&path)
         .expect("the file's own template resolves");
     let rendered = resolved

@@ -162,6 +162,8 @@
 #[allow(dead_code)]
 mod gguf_writer;
 
+use lightbulb::tokenizer_ext::TokenizerExt;
+
 const RANDOM_SEED: u64 = 20260902;
 
 /// How many randomised cases accompany the hand-written ones.
@@ -404,8 +406,7 @@ fn a_byte_level_ggufs_rebuilt_tokenizer_matches_the_checkpoints_own_ids() {
             .expect("reading the GGUF")
             .extract_tokenizer()
             .unwrap_or_else(|e| panic!("rebuilding the tokenizer for {gguf}: {e:#}"));
-        let reference_tok =
-            tokenizers::Tokenizer::from_file(reference).expect("reading the reference");
+        let reference_tok = tokenizers::from_file(reference).expect("reading the reference");
         // The hand-written hostile cases plus the committed randomised ones. The
         // size is asserted after the loop: a corpus that silently shrinks turns
         // this gate green over less than it claims.
@@ -416,12 +417,8 @@ fn a_byte_level_ggufs_rebuilt_tokenizer_matches_the_checkpoints_own_ids() {
             .chain(random.iter().map(String::as_str))
             .collect();
         for case in &all {
-            let got = ours.encode(*case, false).expect("ours").get_ids().to_vec();
-            let want = reference_tok
-                .encode(*case, false)
-                .expect("ref")
-                .get_ids()
-                .to_vec();
+            let got = ours.ids(case, false).expect("ours");
+            let want = reference_tok.ids(case, false).expect("ref");
             if got != want {
                 diffs.push(format!(
                     "  {gguf}\n    {case:?}\n      ours={got:?}\n       ref={want:?}"
@@ -433,12 +430,8 @@ fn a_byte_level_ggufs_rebuilt_tokenizer_matches_the_checkpoints_own_ids() {
         // `tokenizer_config.json`, so their `tokenizer.json` cannot say.
         if matches!(declared_pre(gguf).as_str(), "laguna" | "llama-bpe") {
             for case in &all {
-                let got = ours.encode(*case, true).expect("ours").get_ids().to_vec();
-                let want = reference_tok
-                    .encode(*case, true)
-                    .expect("ref")
-                    .get_ids()
-                    .to_vec();
+                let got = ours.ids(case, true).expect("ours");
+                let want = reference_tok.ids(case, true).expect("ref");
                 if got != want {
                     diffs.push(format!(
                         "  {gguf} (special tokens on)\n    {case:?}\n      ours={got:?}\n       ref={want:?}"
@@ -511,9 +504,10 @@ fn an_unverified_pre_tokenizer_is_refused_by_name_on_a_synthetic_gguf() {
 
 fn assert_unverified_pre_is_refused_by_name(gguf: &std::path::Path) {
     let content = lightbulb::gguf::Content::read(gguf).expect("reading the GGUF");
-    let err = content
-        .extract_tokenizer()
-        .expect_err("an unverified `pre` must be refused, not approximated");
+    // `Tokenizer` is not `Debug`, so no `expect_err`.
+    let Err(err) = content.extract_tokenizer() else {
+        panic!("an unverified `pre` must be refused, not approximated");
+    };
     let msg = format!("{err:#}");
     assert!(
         msg.contains("tokenizer.ggml.pre"),

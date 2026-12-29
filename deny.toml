@@ -51,6 +51,9 @@ allow = [
     # MIT No Attribution (OSI approved, MIT without the notice clause): borrow-or-share,
     # reached through jsonschema -> referencing -> fluent-uri. Policy addition, flagged to the PM.
     "MIT-0",
+    # Boost Software License 1.0 (OSI approved, permissive): xxhash-rust, reached through
+    # tokenizers 1.x -> tk-encode -> ptr_hash. Policy addition, flagged to the PM.
+    "BSL-1.0",
 ]
 
 [bans]

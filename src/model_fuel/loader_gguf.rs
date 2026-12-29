@@ -185,6 +185,7 @@ pub fn load_quantized_llama_gguf(path: &Path) -> Result<LoadedQuantizedLlama> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tokenizer_ext::TokenizerExt;
 
     #[test]
     fn only_laguna_adds_eot_to_its_eos_ids() {
@@ -294,10 +295,8 @@ mod tests {
         let prompt = "The capital of France is";
         let ids: Vec<u32> = loaded
             .tokenizer
-            .encode(prompt, true)
-            .map_err(|e| anyhow::anyhow!("tokenizing: {e}"))?
-            .get_ids()
-            .to_vec();
+            .ids(prompt, true)
+            .map_err(|e| anyhow::anyhow!("tokenizing: {e}"))?;
 
         let max_seq_len = ids.len() + 24;
         let mut st =
@@ -317,7 +316,7 @@ mod tests {
 
         let text = loaded
             .tokenizer
-            .decode(&generated, true)
+            .text(&generated, true)
             .map_err(|e| anyhow::anyhow!("detokenizing: {e}"))?;
         eprintln!("GGUF completion: {text:?}");
         assert!(

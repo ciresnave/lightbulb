@@ -166,7 +166,7 @@ pub fn load_llama_f32_from_dir(dir: &Path) -> Result<LoadedLlama> {
         output,
     };
 
-    let tokenizer = tokenizers::Tokenizer::from_file(dir.join("tokenizer.json"))
+    let tokenizer = tokenizers::from_file(dir.join("tokenizer.json"))
         .map_err(|e| anyhow::anyhow!("loading tokenizer.json in {}: {e}", dir.display()))?;
     if full.eos_token_id.is_none() {
         tracing::warn!(
@@ -193,6 +193,7 @@ mod tests {
     use crate::test_models::synthetic_checkpoint::{
         SyntheticArchitecture, write_synthetic_checkpoint,
     };
+    use crate::tokenizer_ext::TokenizerExt;
 
     /// A freshly written synthetic checkpoint (C1): these tests assert loader
     /// plumbing, not trained values, so they need no downloaded model.
@@ -252,13 +253,11 @@ mod tests {
     fn f32_and_stock_loaders_agree() -> Result<()> {
         let (tmp, arch) = synthetic_dir();
         let dir = tmp.path().to_path_buf();
-        let tok = tokenizers::Tokenizer::from_file(dir.join("tokenizer.json"))
+        let tok = tokenizers::from_file(dir.join("tokenizer.json"))
             .map_err(|e| anyhow::anyhow!("tokenizer: {e}"))?;
         let ids: Vec<u32> = tok
-            .encode("tok5 tok6 tok7 tok8", true)
-            .map_err(|e| anyhow::anyhow!("encode: {e}"))?
-            .get_ids()
-            .to_vec();
+            .ids("tok5 tok6 tok7 tok8", true)
+            .map_err(|e| anyhow::anyhow!("encode: {e}"))?;
 
         let stock = super::super::loader::load_llama_from_dir(&dir)?;
         let a = super::super::generate::generate_greedy(&stock, &ids, 3, Some(arch.eos_token_id))?;
@@ -301,10 +300,8 @@ mod tests {
         // The tokenizer must round-trip, not merely exist.
         let ids: Vec<u32> = loaded
             .tokenizer
-            .encode("tok5 tok6", true)
-            .map_err(|e| anyhow::anyhow!("encode: {e}"))?
-            .get_ids()
-            .to_vec();
+            .ids("tok5 tok6", true)
+            .map_err(|e| anyhow::anyhow!("encode: {e}"))?;
         assert_eq!(
             ids,
             vec![5, 6],

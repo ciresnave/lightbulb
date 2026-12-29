@@ -196,6 +196,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use lightbulb::tokenizer_ext::TokenizerExt;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -2357,10 +2358,8 @@ fn capture_case(
     spec: &CaseSpec,
 ) -> anyhow::Result<GoldenCase> {
     let mut ids: Vec<u32> = tok
-        .encode(spec.prompt, true)
-        .map_err(|e| anyhow::anyhow!("encode: {e}"))?
-        .get_ids()
-        .to_vec();
+        .ids(spec.prompt, true)
+        .map_err(|e| anyhow::anyhow!("encode: {e}"))?;
     if spec.first_token_only {
         ids.truncate(1);
     }
@@ -2400,7 +2399,7 @@ fn capture_case(
     );
 
     let text = tok
-        .decode(&tokens_from_impl, true)
+        .text(&tokens_from_impl, true)
         .map_err(|e| anyhow::anyhow!("decode: {e}"))?;
 
     eprintln!(
@@ -2616,13 +2615,11 @@ fn bless_reason_or_refuse(exists: bool) -> Result<String, String> {
 #[ignore = "needs the TinyLlama checkpoint; loads ~4.4 GB f32 and runs two generations"]
 fn determinism_probe() -> anyhow::Result<()> {
     let dir = require_tinyllama();
-    let tok = tokenizers::Tokenizer::from_file(dir.join("tokenizer.json"))
+    let tok = tokenizers::from_file(dir.join("tokenizer.json"))
         .map_err(|e| anyhow::anyhow!("tokenizer: {e}"))?;
     let ids: Vec<u32> = tok
-        .encode("The capital of France is", true)
-        .map_err(|e| anyhow::anyhow!("encode: {e}"))?
-        .get_ids()
-        .to_vec();
+        .ids("The capital of France is", true)
+        .map_err(|e| anyhow::anyhow!("encode: {e}"))?;
 
     eprintln!("loading all-f32 weights (~4.4 GB) ...");
     let loaded = load_f32_verified(&dir)?;
@@ -2749,7 +2746,7 @@ fn capture_golden_fixture() -> anyhow::Result<()> {
          LIGHTBULB_MEASURED_RUN_DELTA; 0.0 asserts determinism_probe reported bit-identical)"
     );
 
-    let tok = tokenizers::Tokenizer::from_file(dir.join("tokenizer.json"))
+    let tok = tokenizers::from_file(dir.join("tokenizer.json"))
         .map_err(|e| anyhow::anyhow!("tokenizer: {e}"))?;
 
     eprintln!(
@@ -2865,7 +2862,7 @@ fn golden_matches_fixture() -> anyhow::Result<()> {
         );
     }
 
-    let tok = tokenizers::Tokenizer::from_file(dir.join("tokenizer.json"))
+    let tok = tokenizers::from_file(dir.join("tokenizer.json"))
         .map_err(|e| anyhow::anyhow!("tokenizer: {e}"))?;
     let loaded = load_f32_verified(&dir)?;
 
@@ -2927,7 +2924,7 @@ fn golden_is_bit_exact() -> anyhow::Result<()> {
     assert!(path.is_file(), "no golden fixture at {}", path.display());
     let fixture: GoldenFile = serde_json::from_str(&fs::read_to_string(&path)?)?;
 
-    let tok = tokenizers::Tokenizer::from_file(dir.join("tokenizer.json"))
+    let tok = tokenizers::from_file(dir.join("tokenizer.json"))
         .map_err(|e| anyhow::anyhow!("tokenizer: {e}"))?;
     let loaded = load_f32_verified(&dir)?;
 
@@ -2989,13 +2986,11 @@ fn golden_is_bit_exact() -> anyhow::Result<()> {
 #[ignore = "needs the TinyLlama checkpoint; two generations in release"]
 fn c8_cache_capacity_does_not_leak_into_values() -> anyhow::Result<()> {
     let dir = require_tinyllama();
-    let tok = tokenizers::Tokenizer::from_file(dir.join("tokenizer.json"))
+    let tok = tokenizers::from_file(dir.join("tokenizer.json"))
         .map_err(|e| anyhow::anyhow!("tokenizer: {e}"))?;
     let ids: Vec<u32> = tok
-        .encode("The capital of France is", true)
-        .map_err(|e| anyhow::anyhow!("encode: {e}"))?
-        .get_ids()
-        .to_vec();
+        .ids("The capital of France is", true)
+        .map_err(|e| anyhow::anyhow!("encode: {e}"))?;
 
     let loaded = load_f32_verified(&dir)?;
 
@@ -3089,13 +3084,11 @@ fn c8_cache_capacity_does_not_leak_into_values() -> anyhow::Result<()> {
 #[ignore = "needs the TinyLlama checkpoint; two prefills in release"]
 fn c10_forward_returns_the_last_position_not_an_earlier_one() -> anyhow::Result<()> {
     let dir = require_tinyllama();
-    let tok = tokenizers::Tokenizer::from_file(dir.join("tokenizer.json"))
+    let tok = tokenizers::from_file(dir.join("tokenizer.json"))
         .map_err(|e| anyhow::anyhow!("tokenizer: {e}"))?;
     let ids: Vec<u32> = tok
-        .encode("The capital of France is", true)
-        .map_err(|e| anyhow::anyhow!("encode: {e}"))?
-        .get_ids()
-        .to_vec();
+        .ids("The capital of France is", true)
+        .map_err(|e| anyhow::anyhow!("encode: {e}"))?;
     assert!(
         ids.len() >= 3,
         "need at least 3 prompt tokens for the shared-prefix argument to bite, got {}",
@@ -3146,13 +3139,11 @@ fn c10_forward_returns_the_last_position_not_an_earlier_one() -> anyhow::Result<
 #[ignore = "needs the TinyLlama checkpoint"]
 fn harness_argmax_agrees_with_generate_greedy() -> anyhow::Result<()> {
     let dir = require_tinyllama();
-    let tok = tokenizers::Tokenizer::from_file(dir.join("tokenizer.json"))
+    let tok = tokenizers::from_file(dir.join("tokenizer.json"))
         .map_err(|e| anyhow::anyhow!("tokenizer: {e}"))?;
     let ids: Vec<u32> = tok
-        .encode("The capital of France is", true)
-        .map_err(|e| anyhow::anyhow!("encode: {e}"))?
-        .get_ids()
-        .to_vec();
+        .ids("The capital of France is", true)
+        .map_err(|e| anyhow::anyhow!("encode: {e}"))?;
 
     let loaded = load_f32_verified(&dir)?;
     let (logits, harness_tokens) = capture_logits(&loaded, &ids, 4, Some(2))?;

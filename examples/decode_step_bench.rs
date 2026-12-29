@@ -17,6 +17,7 @@
 //! prints the change since the last run of the same model file, device, prompt
 //! length and step count. The model is recorded by file name, not by path.
 use fuel::inference_context::{InferenceContext, KvCache};
+use lightbulb::tokenizer_ext::TokenizerExt;
 use std::io::Write;
 use std::path::Path;
 use std::time::Instant;
@@ -243,12 +244,7 @@ fn time_prefill_and_steps(
     loaded: &lightbulb::model_fuel::loader_gguf_qwen3::LoadedQuantizedQwen3,
 ) -> Timings {
     let text = "The quick brown fox jumps over the lazy dog. ".repeat(env("LB_PROMPT_REPS", 6));
-    let ids: Vec<u32> = loaded
-        .tokenizer
-        .encode(text, false)
-        .expect("encode")
-        .get_ids()
-        .to_vec();
+    let ids: Vec<u32> = loaded.tokenizer.ids(&text, false).expect("encode");
     let steps = env("LB_STEPS", 6);
     let mut cache = kv_cache(loaded, ids.len() + steps + 2);
     let mut ctx = InferenceContext::new(loaded.device.clone());

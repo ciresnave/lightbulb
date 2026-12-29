@@ -14,6 +14,7 @@
 //! before any assertion is reached.
 #![cfg(feature = "fuel-engine")]
 
+use lightbulb::tokenizer_ext::TokenizerExt;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -78,11 +79,10 @@ const MISSING_CHECKPOINT: &str = "no TinyLlama checkpoint. Set TINYLLAMA_DIR to 
 /// the call site.
 fn tokenizer_count(text: &str, add_special_tokens: bool) -> u64 {
     let dir = tinyllama_dir().expect(MISSING_CHECKPOINT);
-    let tok = tokenizers::Tokenizer::from_file(dir.join("tokenizer.json"))
+    let tok = tokenizers::from_file(dir.join("tokenizer.json"))
         .expect("loading the checkpoint's tokenizer.json");
-    tok.encode(text, add_special_tokens)
+    tok.ids(text, add_special_tokens)
         .expect("tokenizing the prompt")
-        .get_ids()
         .len() as u64
 }
 

@@ -1788,6 +1788,7 @@ mod tests {
     use crate::contracts::{ContractOutput, ContractResult};
     use crate::engine::eos_monitor::{DEFAULT_MIN_STOP_RATE, EosMonitor};
     use crate::engine::model_runner::FinishReason;
+    use crate::tokenizer_ext::TokenizerExt;
 
     fn request() -> ChatCompletionRequest {
         serde_json::from_value(serde_json::json!({
@@ -2103,17 +2104,13 @@ mod tests {
         );
 
         let built = build_prompt(&state, &one_user_message(), Default::default());
-        let tok = tokenizers::Tokenizer::from_file(dir.join("tokenizer.json"))
+        let tok = tokenizers::from_file(dir.join("tokenizer.json"))
             .expect("loading the fixture tokenizer");
 
         // Control, independent of what production decided: the fixture really
         // does double. Without this, a fixture that quietly stopped prepending
         // BOS would make every assertion below vacuous.
-        let doubled: Vec<u32> = tok
-            .encode(built.text.as_str(), true)
-            .unwrap()
-            .get_ids()
-            .to_vec();
+        let doubled: Vec<u32> = tok.ids(built.text.as_str(), true).unwrap();
         assert_eq!(
             &doubled[..2],
             &[FIXTURE_BOS_ID, FIXTURE_BOS_ID],
@@ -2135,10 +2132,8 @@ mod tests {
              sends the model a token pair it never saw in training"
         );
         let ids: Vec<u32> = tok
-            .encode(built.text.as_str(), built.add_special_tokens)
-            .unwrap()
-            .get_ids()
-            .to_vec();
+            .ids(built.text.as_str(), built.add_special_tokens)
+            .unwrap();
         assert_eq!(
             ids.iter().filter(|&&i| i == FIXTURE_BOS_ID).count(),
             1,
@@ -2167,12 +2162,10 @@ mod tests {
              prompt with no BOS at all"
         );
 
-        let tok = tokenizers::Tokenizer::from_file(dir.join("tokenizer.json")).unwrap();
+        let tok = tokenizers::from_file(dir.join("tokenizer.json")).unwrap();
         let ids: Vec<u32> = tok
-            .encode(built.text.as_str(), built.add_special_tokens)
-            .unwrap()
-            .get_ids()
-            .to_vec();
+            .ids(built.text.as_str(), built.add_special_tokens)
+            .unwrap();
         assert_eq!(
             ids[0], FIXTURE_BOS_ID,
             "the joined prompt lost its BOS: {ids:?}"
@@ -2413,17 +2406,13 @@ mod tests {
              never reached it"
         );
 
-        let tok = tokenizers::Tokenizer::from_file(dir.join("tokenizer.json"))
+        let tok = tokenizers::from_file(dir.join("tokenizer.json"))
             .expect("loading the fixture tokenizer");
 
         // Control, independent of what production decided: the fixture really
         // does double. Without this, a fixture whose post_processor stopped
         // prepending BOS would make the encode assertions below vacuous.
-        let doubled: Vec<u32> = tok
-            .encode(jobs[0].0.as_str(), true)
-            .unwrap()
-            .get_ids()
-            .to_vec();
+        let doubled: Vec<u32> = tok.ids(jobs[0].0.as_str(), true).unwrap();
         assert_eq!(
             &doubled[..2],
             &[FIXTURE_BOS_ID, FIXTURE_BOS_ID],
@@ -2442,11 +2431,7 @@ mod tests {
                 "attempt {i} asked the tokenizer for special tokens on top of a \
                  templated prompt, which doubles BOS"
             );
-            let ids: Vec<u32> = tok
-                .encode(prompt.as_str(), *add_special_tokens)
-                .unwrap()
-                .get_ids()
-                .to_vec();
+            let ids: Vec<u32> = tok.ids(prompt.as_str(), *add_special_tokens).unwrap();
             assert_eq!(
                 ids.iter().filter(|&&t| t == FIXTURE_BOS_ID).count(),
                 1,

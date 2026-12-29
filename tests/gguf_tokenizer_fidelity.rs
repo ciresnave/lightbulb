@@ -52,6 +52,8 @@ const PROMPT: &str = "<|user|>\nName the capital of France.</s>\n<|assistant|>\n
 /// Both paths, from environment only — a 637 MB checkpoint has no correct
 /// default, and an earlier hard-coded fallback in a sibling test leaked a
 /// developer's username into a public repository.
+use lightbulb::tokenizer_ext::TokenizerExt;
+
 fn paths() -> Option<(String, String)> {
     let gguf = std::env::var("LIGHTBULB_GGUF").ok()?;
     let reference = std::env::var("LIGHTBULB_REF_TOKENIZER").ok()?;
@@ -70,47 +72,47 @@ fn a_ggufs_rebuilt_tokenizer_matches_the_checkpoints_own_ids() {
     let ours = content
         .extract_tokenizer()
         .expect("rebuilding the tokenizer from GGUF metadata");
-    let theirs = tokenizers::Tokenizer::from_file(&reference).expect("reading the reference");
+    let theirs = tokenizers::from_file(&reference).expect("reading the reference");
 
     // Both arms. `add_special_tokens = true` is the one that exercises the
     // post-processor, whose absence made the flag inert: before the fix BOTH
     // arms returned the same 28 ids, so a single-arm test could not have seen
     // that the flag did nothing.
     for add_special in [false, true] {
-        let got = ours
-            .encode(PROMPT, add_special)
-            .expect("encoding with ours");
+        let got = ours.ids(PROMPT, add_special).expect("encoding with ours");
         let want = theirs
-            .encode(PROMPT, add_special)
+            .ids(PROMPT, add_special)
             .expect("encoding with the reference");
 
         assert_eq!(
-            got.get_ids(),
-            want.get_ids(),
+            got,
+            want,
             "add_special_tokens={add_special}: rebuilt tokenizer disagrees with the \
              checkpoint's own.\n  ours ({} ids): {:?}\n  ours toks: {:?}\n  ref  ({} ids): {:?}\n  \
              ref  toks: {:?}",
-            got.get_ids().len(),
-            got.get_ids(),
-            got.get_tokens(),
-            want.get_ids().len(),
-            want.get_ids(),
-            want.get_tokens(),
+            got.len(),
+            got,
+            got.iter().map(|&i| ours.id_to_token(i)).collect::<Vec<_>>(),
+            want.len(),
+            want,
+            want.iter()
+                .map(|&i| theirs.id_to_token(i))
+                .collect::<Vec<_>>(),
         );
     }
 
     // Named separately from the equality above because it is the specific
     // regression that made every newline in a chat prompt an UNK token, and a
     // future change could restore the id count while losing byte fallback.
-    let ids = ours.encode(PROMPT, false).unwrap();
+    let ids = ours.ids(PROMPT, false).unwrap();
     let unk = content
         .metadata()
         .get("tokenizer.ggml.unknown_token_id")
         .and_then(|v| v.to_u32().ok())
         .unwrap_or(0);
     assert!(
-        !ids.get_ids().contains(&unk),
+        !ids.contains(&unk),
         "the prompt tokenized to at least one UNK (id {unk}); byte fallback is off: {:?}",
-        ids.get_tokens()
+        ids.iter().map(|&i| ours.id_to_token(i)).collect::<Vec<_>>()
     );
 }
